@@ -1,0 +1,5 @@
+{"deadline_utc": "2026-12-03T00:00:00Z", "safety_margin_min": 30,
+ "jobs": [
+  {"id": "gpu_bench", "cmd": "python warp_ops/gpu_bench.py", "est_hours": 0.05},
+  {"id": "p1_d1_d2_tf", "cmd": "PYTHONPATH=src:warp_ops/shim python scripts/run_phase2_dynamics.py --stage d1_d2 --device cuda", "est_hours": 2.0}
+ ]}
