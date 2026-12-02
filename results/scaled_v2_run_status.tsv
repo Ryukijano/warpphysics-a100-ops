@@ -1,0 +1,19 @@
+run	evals	final_ckpts	last_status_line
+d0_192_v1	1	2	EOFError: Ran out of input
+d0_192_v2	3	3	
+d0_256_v1	3	3	
+d0_256_v2	0	1	EOFError: Ran out of input
+d3_512_v1	3	3	
+d3_512_v2	0	0	Search for `cudaErrorAssert' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+d3_512_v2_s43	2	2	torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 338.00 MiB. GPU 0 has a total capacity of 79.25 GiB of which 208.94 MiB is free. Process
+d3_512_v2_s43b	0	0	RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 1466369216 vs 1466369104
+d3_512_v2_s43c	0	0	RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 1088 vs 982
+d3_512_v2b	2	2	torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 48.00 MiB. GPU 0 has a total capacity of 79.25 GiB of which 35.38 MiB is free. Process 1
+d3_512_v2c	0	0	RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 1466369216 vs 1466369104
+d3_512_v2d	0	0	RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 1088 vs 982
+d3_768_v1	2	2	torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 24.00 MiB. GPU 0 has a total capacity of 79.25 GiB of which 17.38 MiB is free. Process 1
+d3_768_v1b	0	1	EOFError: Ran out of input
+d3_768_v2	0	0	Search for `cudaErrorAssert' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.
+d3_768_v2b	2	2	torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 144.00 MiB. GPU 0 has a total capacity of 79.25 GiB of which 20.94 MiB is free. Process 
+d3_768_v2c	0	1	RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 307805696 vs 307805584
+d3_768_v2d	0	0	RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 1088 vs 982
