@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warpphysics"
+version = "0.1.0"
+description = "WarpPhysics: Geometry Frame Generation through Generative Latent Dynamics"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "torch>=2.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "einops>=0.7",
+    "imageio>=2.30",
+    "imageio-ffmpeg>=0.4",
+    "matplotlib>=3.7",
+    "tqdm>=4.65",
+]
+warp = [
+    "warp-lang>=1.7",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"

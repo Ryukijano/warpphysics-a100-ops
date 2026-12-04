@@ -1,0 +1,446 @@
+{
+  "representations": {
+    "table_id": "C-05439bbd0b23",
+    "title": "E1 and E5 cloth representation reconstruction and latent diagnostics",
+    "columns": [
+      {
+        "name": "model_name",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "family",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "latent_dim",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "params",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "compression_ratio",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "split",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "regime_subset",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "pos_rmse_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "p95_pos_err_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "max_pos_err_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "vel_rmse_mms",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "edge_strain_err",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "normal_err_deg",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "bc_viol_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "penetration_rate_pct",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "max_penetration_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "low_freq_rmse_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "high_freq_rmse_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "kl_div",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "active_units",
+        "type": "int",
+        "nullable": true
+      },
+      {
+        "name": "encode_ms_p50",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "decode_ms_p50",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "peak_vram_mb",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "gpu_hours",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "seed",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "notes",
+        "type": "str",
+        "nullable": true
+      }
+    ]
+  },
+  "dynamics": {
+    "table_id": "C-41521a42571b",
+    "title": "E2-E5 causal extrapolation, direct vs H1 residual dynamics",
+    "columns": [
+      {
+        "name": "method",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "experiment",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "split",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "regime_subset",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "horizon",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "params",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "pos_rmse_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "p95_pos_err_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "max_pos_err_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "vel_rmse_mms",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "edge_strain_err",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "normal_err_deg",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "bc_viol_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "penetration_rate_pct",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "max_penetration_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "constraint_residual",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "latency_ms_p50",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "latency_ms_p95",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "peak_vram_mb",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "gpu_hours",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "seed",
+        "type": "int",
+        "nullable": false
+      }
+    ]
+  },
+  "generative_flow": {
+    "table_id": "C-b8928a964563",
+    "title": "E6 H3 conditional flow matching under full and partial observability",
+    "columns": [
+      {
+        "name": "method",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "observability",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "nfe_steps",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "split",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "regime_subset",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "horizon",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "pos_rmse_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "p95_pos_err_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "best_of_k_rmse_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "energy_score_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "cov90_pct",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "sharpness_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "edge_strain_err",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "penetration_rate_pct",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "max_penetration_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "latency_ms_p50",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "latency_ms_p95",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "peak_vram_mb",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "seed",
+        "type": "int",
+        "nullable": false
+      }
+    ]
+  },
+  "adaptive_correction": {
+    "table_id": "C-2e99b4b75e2b",
+    "title": "E7 H4 contact correction, adaptive risk fallback, and solver Pareto",
+    "columns": [
+      {
+        "name": "method",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "mode",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "proj_iters",
+        "type": "int",
+        "nullable": false
+      },
+      {
+        "name": "split",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "regime_subset",
+        "type": "str",
+        "nullable": false
+      },
+      {
+        "name": "solver_call_rate_pct",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "pos_rmse_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "p95_pos_err_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "max_pos_err_mm",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "edge_strain_err",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "bc_viol_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "penetration_rate_pct",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "max_penetration_mm",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "end_to_end_ms_p50",
+        "type": "float",
+        "nullable": false
+      },
+      {
+        "name": "end_to_end_ms_p95",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "speedup_vs_auth",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "failure_auroc",
+        "type": "float",
+        "nullable": true
+      },
+      {
+        "name": "seed",
+        "type": "int",
+        "nullable": false
+      }
+    ]
+  }
+}
