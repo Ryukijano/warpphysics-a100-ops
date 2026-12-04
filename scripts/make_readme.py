@@ -21,7 +21,7 @@ R = """# WarpPhysics: latent dynamics for cloth
 
 Experiments on learning fast surrogate dynamics for simulated cloth in a learned latent space. The repository holds the experiment code, run records, evaluation tables, rollout visualisations and the integrity audits for the Phase 2 runs. Compute was a single A100-80GB per job on the Quadrillion Qualia platform.
 
-**Status: research code and a results record, not a finished benchmark.** All numbers come from a single training seed (42) unless a table says otherwise. Please read [Limitations](#limitations) before citing anything.
+**Status: research code and a results record, not a finished benchmark.** All numbers come from a single training seed (42) unless a table says otherwise. Please read [Limitations](#limitations) before citing anything. To continue the work, start with [HANDOFF.md](HANDOFF.md).
 
 ![Ground truth versus model rollouts, in-distribution](figures/test_id_traj0_t40_gt_vs_models.gif)
 ![Ground truth versus model rollouts, out-of-distribution](figures/test_ood_traj0_t40_gt_vs_models.gif)
@@ -72,13 +72,14 @@ Run names encode model width (`512`, `768`, `192`) and data version (`v1`, `v2`)
 | `results/` | Evaluation CSVs, run status and the partial rerun note |
 | `figures/` | Rollout GIFs and `printable/` contact sheets and a PDF of the same rollouts |
 | `docs/` | Experiment ledger, E0 solver convergence, licence clearance |
-| top level | Operations scripts for the Qualia runs, `INVALIDATED.md`, `STATUS_2026-12-02.md` |
+| `warp_ops/` | Latent-cache generation, dataset merge, checkpoint audit and the Qualia SDK shim |
+| top level | Qualia run scripts, `HANDOFF.md`, `INVALIDATED.md`, `STATUS_2026-12-02.md` |
 
 Training scripts expect `PYTHONPATH=src` and, on Qualia, the stand-in `qualia.py` shim. The datasets (about 7 GB) and the 7.9 GB of checkpoints are not in this repository. The checkpoints, raw rollout tensors and a manifest with SHA-256 hashes are on Hugging Face: https://huggingface.co/Ryukijano/warpphysics-phase2-checkpoints
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 ## Author
 

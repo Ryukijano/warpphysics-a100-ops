@@ -31,14 +31,14 @@ Also in this repository: `figures/` (rollout GIFs, printable contact sheets and 
 - The `D3_ded_resid_tf_4step_rec_noise` checkpoint is a duplicate of the 2-step weights, because no recursive epoch beat the warm-start validation score. Do not treat it as a separate model. See `INVALIDATED.md` on GitHub.
 - The 2-step and 4-step stages of the 2026-12-03 scaled rerun did not finish, so those runs have 1-step checkpoints only.
 - Models were trained and evaluated on simulated cloth only. Long-horizon open-loop error is large (above 100 mm at horizon 32).
-- Code and checkpoints are released under the MIT licence. The simulated datasets are not included.
+- Code and checkpoints are released under the Apache-2.0 licence. The simulated datasets are not included.
 """
 p = hf_hub_download(a.repo, "README.md", token=tok)
 t = open(p, encoding="utf-8").read()
 if "## Companion material" not in t:
     api.upload_file(path_or_fileobj=(t.rstrip() + SEC).encode(), path_in_repo="README.md", repo_id=a.repo, commit_message="Model card: companion material, caveats and licence")
     print("model card extended")
-metadata_update(a.repo, {"license": "mit", "library_name": "pytorch", "tags": ["cloth-simulation", "latent-dynamics", "physics", "world-models"]}, token=tok, overwrite=True)
+metadata_update(a.repo, {"license": "apache-2.0", "library_name": "pytorch", "tags": ["cloth-simulation", "latent-dynamics", "physics", "world-models"]}, token=tok, overwrite=True)
 print("licence metadata set")
 if a.make_public:
     api.update_repo_settings(a.repo, private=False)
