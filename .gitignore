@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 *.pt
 .env
+warp_ops/results/
+src/warpphysics/physics/_libxpbd.*.so

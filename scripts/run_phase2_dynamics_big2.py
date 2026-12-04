@@ -2149,6 +2149,80 @@ def _print_compact_table(tag: str, detail_rows: List[Dict[str, Any]]) -> None:
                 )
 
 
+def load_resume_1step(
+    arch: str, ckpt: Path, seed: int, res_ch: int, out_dir: Path
+) -> Dict[str, Any]:
+    """Validate an existing 1-step checkpoint and return the metadata the 2-step stage needs.
+
+    Checks the recorded arch, tag and seed, then loads the weights strictly into a model built
+    from the current --cnn-base-ch / --d-model / --n-layers / --n-heads flags, so a width or
+    depth mismatch fails here instead of silently. Writes resume_1step.json (path, sha256 of the
+    file, recorded metadata) into out_dir for provenance.
+    """
+    import hashlib
+
+    expected_tag = {"D0": "D0_cnn_1step_tf", "D3": "D3_ded_resid_tf_1step"}[arch]
+    if not ckpt.is_file():
+        raise FileNotFoundError(f"--init-1step: {ckpt} not found")
+    meta = torch.load(ckpt, map_location="cpu", weights_only=False)
+    problems = []
+    if meta.get("arch") != arch:
+        problems.append(f"arch {meta.get('arch')!r} != {arch!r}")
+    if meta.get("tag") != expected_tag:
+        problems.append(f"tag {meta.get('tag')!r} != {expected_tag!r}")
+    if int(meta.get("seed", -1)) != seed:
+        problems.append(f"seed {meta.get('seed')!r} != --seed {seed}")
+    if arch == "D3" and int(meta.get("res_ch", -1)) != res_ch:
+        problems.append(f"res_ch {meta.get('res_ch')!r} != residual VAE latent channels {res_ch}")
+    if meta.get("is_final"):
+        problems.append("this is a last-epoch *_final_s* file; pass the selected checkpoint")
+    if problems:
+        raise ValueError(f"--init-1step {ckpt}: " + "; ".join(problems))
+    if arch == "D0":
+        probe = FullSpaceResidualCNN(**BIG_C)
+    else:
+        probe = DedicatedResidualLatentTransformer(abs_latent_ch=16, res_latent_ch=res_ch, **BIG_T)
+    probe.load_state_dict(meta["state_dict"], strict=True)
+    del probe
+
+    h = hashlib.sha256()
+    with open(ckpt, "rb") as f:
+        for block in iter(lambda: f.read(1 << 24), b""):
+            h.update(block)
+    record = {
+        "arch": arch,
+        "init_1step": str(ckpt),
+        "sha256": h.hexdigest(),
+        "best_epoch": meta.get("best_epoch"),
+        "is_warm_start": meta.get("is_warm_start"),
+        "best_val_rollout": meta.get("best_val_rollout"),
+        "gpu_hours": meta.get("gpu_hours"),
+        "note": "1-step stage not retrained or re-evaluated in this run; its eval JSON lives with the original run.",
+    }
+    (out_dir / "resume_1step.json").write_text(json.dumps(record, indent=2) + "\n")
+    print(f"Resuming {arch} from 1-step checkpoint {ckpt} (sha256 {record['sha256'][:12]}, best_epoch {record['best_epoch']})")
+    return {
+        "ckpt_path": str(ckpt),
+        "best_epoch": meta.get("best_epoch"),
+        "is_warm_start": meta.get("is_warm_start"),
+        "best_val_rollout": meta.get("best_val_rollout"),
+        "peak_vram_mb": float(meta.get("peak_vram_mb", 0.0)),
+        "gpu_hours": float(meta.get("gpu_hours", 0.0)),
+        "train_seconds": float(meta.get("train_seconds", 0.0)),
+    }
+
+
+def _load_1step_model(arch: str, ckpt: Path, res_ch: int, device: torch.device) -> nn.Module:
+    """Build the model from the current width flags and strictly load a 1-step checkpoint (for --eval-1step-only)."""
+    meta = torch.load(ckpt, map_location="cpu", weights_only=False)
+    if arch == "D0":
+        model = FullSpaceResidualCNN(**BIG_C)
+    else:
+        model = DedicatedResidualLatentTransformer(abs_latent_ch=16, res_latent_ch=res_ch, **BIG_T)
+    model.load_state_dict(meta["state_dict"], strict=True)
+    return model.to(device).eval()
+
+
 async def main_async(args: argparse.Namespace) -> None:
     import qualia
 
@@ -2357,15 +2431,22 @@ async def main_async(args: argparse.Namespace) -> None:
     # --- Stage: D0 & D3 ---
     if args.stage in ("d0_d3", "all"):
         if __import__("os").environ.get("ONLY","") in ("","d0"):
-            # D0 1-step TF
-            d0_1s, m_d0_1s = await train_d0_cnn(
-                "D0_cnn_1step_tf",
-                train_pack, val_pack, abs_norm, res_norm, device,
-                rollout_steps=1, input_noise_std=0.0, epochs=args.epochs_d0,
-                batch_size=max(8, int(128 * BM["m"])), lr=args.lr, seed=seed, out_dir=out_dir, curve_tbl=curve_tbl,
-                select_by_rollout=False,
-            )
-            await _eval_and_record("D0_cnn_1step_tf", "P2_D0", "D0", d0_1s, m_d0_1s)
+            if args.init_1step:
+                # Resume: reuse an existing, already evaluated D0 1-step checkpoint
+                m_d0_1s = load_resume_1step("D0", Path(args.init_1step), seed, res_ch, out_dir)
+                if args.eval_1step_only:
+                    await _eval_and_record("D0_cnn_1step_tf", "P2_D0", "D0", _load_1step_model("D0", Path(args.init_1step), res_ch, device), m_d0_1s)
+                    return
+            else:
+                # D0 1-step TF
+                d0_1s, m_d0_1s = await train_d0_cnn(
+                    "D0_cnn_1step_tf",
+                    train_pack, val_pack, abs_norm, res_norm, device,
+                    rollout_steps=1, input_noise_std=0.0, epochs=args.epochs_d0,
+                    batch_size=max(8, int(128 * BM["m"])), lr=args.lr, seed=seed, out_dir=out_dir, curve_tbl=curve_tbl,
+                    select_by_rollout=False,
+                )
+                await _eval_and_record("D0_cnn_1step_tf", "P2_D0", "D0", d0_1s, m_d0_1s)
 
             # D0 2-step recursive (warm-started from D0 1-step)
             d0_2s, m_d0_2s = await train_d0_cnn(
@@ -2392,14 +2473,21 @@ async def main_async(args: argparse.Namespace) -> None:
             await _eval_and_record("D0_cnn_4step_rec_noise", "P2_D0", "D0", d0_4s, m_d0_4s)
 
         if __import__("os").environ.get("ONLY","") in ("","d3"):
-            # D3 1-step TF
-            d3_1s, m_d3_1s = await train_d3_1step(
-                "D3_ded_resid_tf_1step",
-                res_ch, train_pack, val_pack, z_abs_tr, z_abs_va, z_res_tr, z_res_va, vel_tr, vel_va,
-                abs_vae, res_vae, abs_norm, res_norm, device,
-                epochs=args.epochs_tf, batch_size=max(8, int(128 * BM["m"])), lr=args.lr, seed=seed, out_dir=out_dir, curve_tbl=curve_tbl,
-            )
-            await _eval_and_record("D3_ded_resid_tf_1step", "P2_D3", "D3", d3_1s, m_d3_1s)
+            if args.init_1step:
+                # Resume: reuse an existing, already evaluated D3 1-step checkpoint
+                m_d3_1s = load_resume_1step("D3", Path(args.init_1step), seed, res_ch, out_dir)
+                if args.eval_1step_only:
+                    await _eval_and_record("D3_ded_resid_tf_1step", "P2_D3", "D3", _load_1step_model("D3", Path(args.init_1step), res_ch, device), m_d3_1s)
+                    return
+            else:
+                # D3 1-step TF
+                d3_1s, m_d3_1s = await train_d3_1step(
+                    "D3_ded_resid_tf_1step",
+                    res_ch, train_pack, val_pack, z_abs_tr, z_abs_va, z_res_tr, z_res_va, vel_tr, vel_va,
+                    abs_vae, res_vae, abs_norm, res_norm, device,
+                    epochs=args.epochs_tf, batch_size=max(8, int(128 * BM["m"])), lr=args.lr, seed=seed, out_dir=out_dir, curve_tbl=curve_tbl,
+                )
+                await _eval_and_record("D3_ded_resid_tf_1step", "P2_D3", "D3", d3_1s, m_d3_1s)
 
             # D3 2-step recursive fine-tuning (warm-started from D3 1-step)
             d3_2s, m_d3_2s = await finetune_d3_recursive(
@@ -2486,7 +2574,30 @@ def main() -> None:
     parser.add_argument("--n-layers", type=int, default=4)
     parser.add_argument("--n-heads", type=int, default=6)
     parser.add_argument("--batch-mult", type=float, default=1.0)
+    parser.add_argument(
+        "--init-1step", default="",
+        help="Existing 1-step checkpoint (D0_cnn_1step_tf_s<seed>.pt or D3_ded_resid_tf_1step_s<seed>.pt). "
+        "Skips 1-step training and evaluation and runs only the 2-step and 4-step stages from it. "
+        "Needs --stage d0_d3 and ONLY=d0 or ONLY=d3; architecture flags and --seed must match the checkpoint.",
+    )
+    parser.add_argument(
+        "--eval-1step-only", action="store_true",
+        help="With --init-1step: evaluate that checkpoint on this run's test_id/test_ood splits, then stop "
+        "(no training). Gives a same-data, same-hardware 1-step row next to resumed 2/4-step rows.",
+    )
+    parser.add_argument(
+        "--grad-ckpt", action="store_true",
+        help="Activation checkpointing in the D3 transformer (recompute instead of store). Same arithmetic, "
+        "less GPU memory; off by default. Used for D3 configs whose recursive stages do not fit in memory.",
+    )
     args = parser.parse_args()
+    DedicatedResidualLatentTransformer.grad_checkpoint = bool(args.grad_ckpt)
+    if args.eval_1step_only and not args.init_1step:
+        parser.error("--eval-1step-only needs --init-1step")
+    if args.init_1step:
+        only = __import__("os").environ.get("ONLY", "")
+        if args.stage != "d0_d3" or only not in ("d0", "d3"):
+            parser.error("--init-1step needs --stage d0_d3 and ONLY=d0 or ONLY=d3")
     if args.cnn_base_ch != 64:
         BIG_C["base_ch"] = args.cnn_base_ch
     if (args.d_model, args.n_layers, args.n_heads) != (192, 4, 6):

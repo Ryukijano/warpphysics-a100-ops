@@ -15,6 +15,18 @@ Verified on 2026-12-04, on a CPU-only workspace (torch 2.15.0+cpu, warp-lang 1.2
 
 Not verified by me: that `scripts/run_e0_convergence_and_dataset.py --mode generate` and `scripts/gen_scaled_v2.py` regenerate the datasets bit-for-bit; that anything runs on aarch64 GH200 or under Apptainer; the Slurm script below. The GPU runs used an A100-80GB with torch 2.11.0+cu128 and CUDA 12.8 on Quadrillion Qualia.
 
+## Isambard-AI job kit (added 2026-12-04)
+
+[isambard/README.md](isambard/README.md) holds the Slurm/Apptainer kit for continuing on Isambard-AI GH200: setup, a pipeline smoke job, checkpoint download with hash checks, data regeneration, latent caches, and the four resume runs. It also lists the code changes made for aarch64 (the committed `_libxpbd.so` is x86-64 only) and the new `--init-1step` option. On 2026-12-04, on Windows (torch 2.11.0+cu128, CPU, PyTorch sweep fallback), `pytest tests` gave 22 passed, 2 skipped after those changes.
+
+The kit ran on Isambard on 2026-12-04:
+- Setup and the smoke job: 21 passed, 1 skipped on GH200, with the aarch64 C kernel loaded.
+- Checkpoint download: all 40 files match `MANIFEST.json`.
+- Data regeneration and latent caches.
+- The 2-step and 4-step stages of all four reruns (item 1 below). d3_768_v2 needed `--grad-ckpt` to fit its 4-step stage.
+
+Results, job IDs and caveats are in [isambard/RESULTS_2026-12-04_gh200_resume.md](isambard/RESULTS_2026-12-04_gh200_resume.md). Read its caveats before using any number: the 1-step stage ran on the A100 and the 2/4-step stages on GH200, the data was regenerated, there is a single seed, and two identical runs differed by several percent at h=32. None of it is in `results/` or the README tables.
+
 ## Pipeline, in order
 
 All commands run from the repository root. Training scripts need `PYTHONPATH=src:warp_ops/shim` (the shim stands in for the Qualia SDK and writes JSONL rows under `warp_ops/results/`).
