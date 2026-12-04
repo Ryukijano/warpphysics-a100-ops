@@ -16,6 +16,7 @@ from typing import Optional
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import torch.utils.checkpoint
 
 from warpphysics.models.dynamics import CausalControlEncoder, ContextEncoderBlock, TransformerBlock
 from warpphysics.models.vae import ResBlock2D
@@ -121,7 +122,13 @@ class DedicatedResidualLatentTransformer(nn.Module):
       - ``z_abs_base``: ``(B, abs_ch, 8, 8)`` encoded velocity+gravity base state
       - ``spatial_cond``: ``(B, 5, 8, 8)`` causal SDF/pin/collider spatial map at V_base
       - ``cond_vec``: ``(B, 41)`` global causal controls
+
+    ``grad_checkpoint`` (class attribute, default False): when True and gradients are being computed,
+    the context layer and each block are recomputed in the backward pass instead of storing their
+    activations. Same arithmetic (dropout is 0.0 in every reported config), less memory.
     """
+
+    grad_checkpoint: bool = False
 
     def __init__(
         self,
@@ -185,7 +192,12 @@ class DedicatedResidualLatentTransformer(nn.Module):
         res_tok = res_tok.reshape(B, self.res_history_frames * self.num_tokens, self.d_model)
 
         cond_tok = self.cond_enc(cond_vec).unsqueeze(1)
-        memory = self.ctx_layer(torch.cat([cond_tok, abs_tok, res_tok], dim=1))
+        ckpt = self.grad_checkpoint and torch.is_grad_enabled()
+        ctx_in = torch.cat([cond_tok, abs_tok, res_tok], dim=1)
+        if ckpt:
+            memory = torch.utils.checkpoint.checkpoint(self.ctx_layer, ctx_in, use_reentrant=False)
+        else:
+            memory = self.ctx_layer(ctx_in)
 
         # Target query tokens fuse z_abs_base + latest past residual latent + spatial SDF/pin map
         q_in = torch.cat([z_abs_base, z_res_ctx[:, -1], spatial_cond], dim=1)
@@ -193,7 +205,10 @@ class DedicatedResidualLatentTransformer(nn.Module):
         x = self.query_proj(q_tok) + self.spatial_pos + cond_tok
 
         for blk in self.blocks:
-            x = blk(x, memory)
+            if ckpt:
+                x = torch.utils.checkpoint.checkpoint(blk, x, memory, use_reentrant=False)
+            else:
+                x = blk(x, memory)
 
         out = self.out_head(self.out_norm(x))
         return out.reshape(B, H, W, Cr).permute(0, 3, 1, 2).contiguous()

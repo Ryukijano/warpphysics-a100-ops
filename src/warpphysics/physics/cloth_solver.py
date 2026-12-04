@@ -13,7 +13,10 @@ Implements compliant Extended Position-Based Dynamics (Macklin et al., 2016) wit
 from __future__ import annotations
 
 import ctypes
+import os
+import platform
 import time
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -23,13 +26,50 @@ import torch
 _XPBD_CLIB = None
 
 
+def _xpbd_clib_candidates():
+    """Shared-library paths to try, most specific first.
+
+    ``_libxpbd.<machine>.so`` is what ``scripts/build_xpbd.sh`` writes on the current host
+    (for example ``_libxpbd.aarch64.so`` on GH200); ``_libxpbd.so`` is the committed
+    x86-64 Linux build used for the original A100 runs.
+    """
+    here = Path(__file__)
+    machine = platform.machine().lower() or "unknown"
+    return [here.with_name(f"_libxpbd.{machine}.so"), here.with_name("_libxpbd.so")]
+
+
 def _load_xpbd_clib():
+    """Load the C99 sweep kernel, or return False to use the PyTorch sweep.
+
+    A library built for another architecture or OS raises OSError in ctypes; that is
+    treated as unavailable, with one warning. Set WARPPHYSICS_REQUIRE_XPBD_C=1 to make a
+    missing kernel an error instead (useful when regenerating datasets, so the solver
+    path cannot change silently).
+    """
     global _XPBD_CLIB
     if _XPBD_CLIB is not None:
         return _XPBD_CLIB
-    so_path = Path(__file__).with_name("_libxpbd.so")
-    if so_path.exists():
-        lib = ctypes.CDLL(str(so_path))
+    lib = None
+    errors = []
+    for so_path in _xpbd_clib_candidates():
+        if not so_path.exists():
+            continue
+        try:
+            lib = ctypes.CDLL(str(so_path))
+            break
+        except OSError as exc:
+            errors.append(f"{so_path.name}: {exc}")
+    if lib is None:
+        msg = (
+            "XPBD C kernel unavailable on this host "
+            f"({platform.system()} {platform.machine()}); "
+            + ("; ".join(errors) if errors else "no library file found")
+            + ". Build it with scripts/build_xpbd.sh."
+        )
+        if os.environ.get("WARPPHYSICS_REQUIRE_XPBD_C", "") == "1":
+            raise RuntimeError(msg)
+        warnings.warn(msg + " Falling back to the PyTorch sweep.", RuntimeWarning, stacklevel=2)
+    if lib is not None:
         lib.xpbd_sweep_f32.argtypes = [
             ctypes.c_void_p,
             ctypes.c_void_p,

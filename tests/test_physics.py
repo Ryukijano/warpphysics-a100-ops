@@ -226,6 +226,15 @@ def test_deterministic_seed_and_batched_parity():
 
 
 def test_c_kernel_matches_pytorch_reference():
+    # Without a loadable kernel both paths run the PyTorch sweep and the test would pass trivially.
+    import warnings
+
+    from warpphysics.physics.cloth_solver import _load_xpbd_clib
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        if not _load_xpbd_clib():
+            pytest.skip("XPBD C kernel not built for this host (scripts/build_xpbd.sh)")
     mesh = build_cloth_mesh(H=16, W=16, center=(0.0, 0.85, 0.0))
     pinned = torch.zeros(mesh.num_vertices, dtype=torch.bool)
     pinned[0] = True
