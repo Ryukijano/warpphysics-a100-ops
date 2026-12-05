@@ -46,6 +46,17 @@ Step 6 submits one job per run, one GPU each, with the flags from HANDOFF.md's r
 - `warp_ops/shim/qualia.py`: creates its output folder (a fresh clone has no `warp_ops/results/`, so the first table write crashed after training) and honours `WARPPHYSICS_QUALIA_DIR`.
 - `isambard/rebuild_latent_caches.py`: rebuilds all latent caches from given VAEs. Needed because the caches were not uploaded, and `warp_ops/gen_v2_latents.py` writes neither the v2 validation residual latents nor the VAE copies that the HANDOFF v2 flags point to.
 
+## Inference figures
+
+[`render_inference.py`](render_inference.py) renders one saved test window as a GIF with five panels: the reference solver, velocity + gravity extrapolation, the 1-step model, the 4-step recursive model, and the 4-step model's per-vertex error. It also writes a per-step RMSE plot. Each rollout starts from the true state at frame 40 and runs 32 autoregressive steps (0.53 s at 60 Hz). Predictions that leave the frame are clipped to a box around the reference cloth; the RMSE in each panel title is unclipped.
+
+[`figures/`](figures) holds three windows, rendered on 2026-12-04:
+- d3_768_v2, test_id, moving sphere;
+- d0_192_v1, test_id, moving sphere;
+- d3_768_v2, test_ood, static sphere.
+
+Each is one window out of 190 (test_id) or 240 (test_ood), from a single seed, so use the tables in RESULTS_2026-12-04_gh200_resume.md for any comparison.
+
 ## Caveats to carry into any write-up
 
 - **Mixed provenance in resume runs.** The 1-step checkpoints were trained on Qualia A100s on the original datasets; the 2-step and 4-step stages would train on GH200 on regenerated datasets and caches. The original datasets were never stored, so bit-identity cannot be checked. The aarch64 C kernel and GH200 bf16/TF32 arithmetic may differ slightly from the A100 build. Report resume rows as "1-step on A100 (Qualia), 2/4-step on GH200", or use `FULL=1` for a single-platform series.
