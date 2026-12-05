@@ -3,7 +3,8 @@
 Inputs are the comparison_rollouts.pt files the training script saved; every run stores the same 8 test
 windows, keyed like test_id_traj25_t40. <one_step.pt> comes from a <run>_gh200_eval1step folder and
 <resume.pt> from the matching _gh200_resume folder. The script checks that both hold the same reference
-window. arch_prefix is D3_ded_resid_tf or D0_cnn.
+window and simulation conditions (reference positions, collider sequence and type, regime).
+arch_prefix is D3_ded_resid_tf or D0_cnn. Files are loaded with weights_only=True (tensors and plain values only).
 Also writes <out>_rmse.png: per-step position RMSE for that one window (an illustration, not a benchmark).
 
 Usage: python isambard/render_inference.py <one_step.pt> <resume.pt> <arch_prefix> <window_key> <out.gif> <label>
@@ -15,7 +16,7 @@ Example (the committed figures used the copies of these files fetched from Isamb
 import sys
 from pathlib import Path
 
-import imageio.v2 as imageio
+from PIL import Image
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -23,9 +24,12 @@ import numpy as np
 import torch
 
 one_p, res_p, arch, key, out, label = sys.argv[1:7]
-one = torch.load(one_p, map_location="cpu", weights_only=False)[key]
-res = torch.load(res_p, map_location="cpu", weights_only=False)[key]
-assert torch.equal(one["gt_V"], res["gt_V"]), "the two runs saved different reference windows"
+one = torch.load(one_p, map_location="cpu", weights_only=True)[key]
+res = torch.load(res_p, map_location="cpu", weights_only=True)[key]
+for field in ("gt_V", "collider"):
+    assert torch.equal(one[field], res[field]), f"the two runs saved different {field} for {key}"
+for field in ("collider_type", "regime", "split", "traj_idx", "t0"):
+    assert one[field] == res[field], f"the two runs saved different {field} for {key}"
 m1 = f"{arch}_1step_tf" if arch == "D0_cnn" else f"{arch}_1step"
 m4 = f"{arch}_4step_rec_noise"
 gt = res["gt_V"].numpy(); vg = res["vel_gravity_V"].numpy()
@@ -85,7 +89,9 @@ for t in range(T):
     frames.append(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy()); plt.close(fig)
 
 Path(out).parent.mkdir(parents=True, exist_ok=True)
-imageio.mimsave(out, frames, duration=1000 / 8, loop=0)
+# Pillow takes GIF frame durations in milliseconds (imageio's meaning of `duration` varies by version).
+Image.fromarray(frames[0]).save(out, save_all=True, append_images=[Image.fromarray(f) for f in frames[1:]],
+                                duration=125, loop=0)
 # Per-step RMSE curve for this one window (not a benchmark: one window of 190/240).
 fig, ax = plt.subplots(figsize=(6, 3.4), dpi=110)
 for name, ys in curves.items():
