@@ -29,6 +29,14 @@ No recursive stage kept its warm-start weights (`is_warm_start: false` in every 
 | d3_768_v1 | 8 | 8 |
 | d0_192_v1 | 12 | 11 |
 
+## Corrections after review (2026-12-05)
+
+These points come from a code review of PR #1. None of them changes a `pos_rmse_mm` value above.
+
+- **Cost fields in the GH200 1-step rows.** In the `<run>_gh200_eval1step` evaluation files, `peak_vram_mb` and `gpu_hours` are copied from the 1-step checkpoint's A100 training run. They are not measurements of the GH200 evaluation. In the 2/4-step rows, `gpu_hours` includes the 1-step stage's A100 hours. New runs label both in the rows (`train_cost_source`, `gpu_hours_note`, `init_1step_sha256`); the existing files were left as written.
+- **Wrong provenance note.** `resume_1step.json` in the `_eval1step` folders says the checkpoint was "not re-evaluated in this run". That is wrong: those runs exist to re-evaluate it. The note is fixed for new runs.
+- **Head count unverified.** The 2026-12-03 checkpoints do not record their attention head count, so it could not be checked on resume. The runs used the head counts in HANDOFF.md's table.
+
 ## Reading these tables
 
 - Compare the 2-step and 4-step rows with the **GH200 1-step row**: same hardware, same regenerated test data.

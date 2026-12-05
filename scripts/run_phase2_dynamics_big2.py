@@ -50,6 +50,18 @@ BIG_C = {}
 BIG_T = {}
 BM = {"m": 1.0}
 
+
+def _model_config(arch: str) -> Dict[str, int]:
+    """Effective architecture settings, including shape-neutral ones (n_heads) a strict weight load cannot check."""
+    if arch == "D0":
+        return {"base_ch": int(BIG_C.get("base_ch", 64))}
+    return {
+        "d_model": int(BIG_T.get("d_model", 192)),
+        "n_layers": int(BIG_T.get("n_layers", 4)),
+        "n_heads": int(BIG_T.get("n_heads", 6)),
+        "mlp_ratio": int(BIG_T.get("mlp_ratio", 4)),
+    }
+
 from warpphysics.data.dataset import (
     NormalizationStats,
     get_collider_frame,
@@ -776,6 +788,7 @@ async def train_d0_cnn(
         {
             "tag": tag,
             "arch": "D0",
+            "model_config": _model_config("D0"),
             "dynamics_params": n_params,
             "total_params": n_params,
             "rollout_steps": rollout_steps,
@@ -1238,6 +1251,7 @@ async def train_d3_1step(
         {
             "tag": tag,
             "arch": "D3",
+            "model_config": _model_config("D3"),
             "res_ch": res_ch,
             "dynamics_params": pinfo["dynamics_params"],
             "rep_params_active": pinfo["rep_params_active"],
@@ -1494,6 +1508,7 @@ async def finetune_d3_recursive(
         {
             "tag": tag,
             "arch": "D3",
+            "model_config": _model_config("D3"),
             "res_ch": res_ch,
             "rollout_steps": rollout_steps,
             "input_noise_std": input_noise_std,
@@ -2150,7 +2165,8 @@ def _print_compact_table(tag: str, detail_rows: List[Dict[str, Any]]) -> None:
 
 
 def load_resume_1step(
-    arch: str, ckpt: Path, seed: int, res_ch: int, out_dir: Path
+    arch: str, ckpt: Path, seed: int, res_ch: int, out_dir: Path,
+    evaluated_here: bool = False, vae_paths: Sequence[Path] = (),
 ) -> Dict[str, Any]:
     """Validate an existing 1-step checkpoint and return the metadata the 2-step stage needs.
 
@@ -2176,6 +2192,10 @@ def load_resume_1step(
         problems.append(f"res_ch {meta.get('res_ch')!r} != residual VAE latent channels {res_ch}")
     if meta.get("is_final"):
         problems.append("this is a last-epoch *_final_s* file; pass the selected checkpoint")
+    cfg_now = _model_config(arch)
+    cfg_ckpt = meta.get("model_config")
+    if cfg_ckpt is not None and dict(cfg_ckpt) != cfg_now:
+        problems.append(f"model_config {dict(cfg_ckpt)} != current flags {cfg_now}")
     if problems:
         raise ValueError(f"--init-1step {ckpt}: " + "; ".join(problems))
     if arch == "D0":
@@ -2185,24 +2205,43 @@ def load_resume_1step(
     probe.load_state_dict(meta["state_dict"], strict=True)
     del probe
 
-    h = hashlib.sha256()
-    with open(ckpt, "rb") as f:
-        for block in iter(lambda: f.read(1 << 24), b""):
-            h.update(block)
+    def _sha(path: Path) -> str:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 24), b""):
+                h.update(block)
+        return h.hexdigest()
+
+    ckpt_sha = _sha(ckpt)
     record = {
         "arch": arch,
         "init_1step": str(ckpt),
-        "sha256": h.hexdigest(),
+        "sha256": ckpt_sha,
         "best_epoch": meta.get("best_epoch"),
         "is_warm_start": meta.get("is_warm_start"),
         "best_val_rollout": meta.get("best_val_rollout"),
         "gpu_hours": meta.get("gpu_hours"),
-        "note": "1-step stage not retrained or re-evaluated in this run; its eval JSON lives with the original run.",
+        "model_config_now": cfg_now,
+        "model_config_checked": cfg_ckpt is not None,
+        "vae_files_now": {str(p): _sha(p) for p in vae_paths if Path(p).is_file()},
+        "note": (
+            "1-step checkpoint not retrained; evaluated in this run (--eval-1step-only) on this run's test splits. "
+            "peak_vram_mb and gpu_hours in the eval rows are copied from the checkpoint's training run."
+            if evaluated_here else
+            "1-step stage not retrained or re-evaluated in this run; its eval JSON lives with the original run."
+        ),
     }
+    if cfg_ckpt is None:
+        record["unverified"] = (
+            "checkpoint has no model_config (saved before it was recorded): shape-neutral settings such as "
+            "n_heads cannot be checked; the strict weight load confirms parameter shapes only"
+        )
+        print(f"WARNING: {ckpt.name} has no model_config; n_heads and other shape-neutral settings are unverified")
     (out_dir / "resume_1step.json").write_text(json.dumps(record, indent=2) + "\n")
     print(f"Resuming {arch} from 1-step checkpoint {ckpt} (sha256 {record['sha256'][:12]}, best_epoch {record['best_epoch']})")
     return {
         "ckpt_path": str(ckpt),
+        "sha256": ckpt_sha,
         "best_epoch": meta.get("best_epoch"),
         "is_warm_start": meta.get("is_warm_start"),
         "best_val_rollout": meta.get("best_val_rollout"),
@@ -2363,6 +2402,8 @@ async def main_async(args: argparse.Namespace) -> None:
                 by_id_d[rid] = r
             det_p.write_text(json.dumps(list(by_id_d.values()), indent=2) + "\n")
 
+    row_extra: Dict[str, Any] = {}  # provenance keys added to every eval row (set when resuming)
+
     async def _eval_and_record(
         method_name: str,
         exp_tag: str,
@@ -2422,6 +2463,8 @@ async def main_async(args: argparse.Namespace) -> None:
             )
             c_rows_m.extend(cr)
             d_rows_m.extend(dr)
+        for r in c_rows_m + d_rows_m:
+            r.update(row_extra)
 
         _print_compact_table(method_name, d_rows_m)
         (out_dir / f"eval_{method_name}_s{seed}.json").write_text(json.dumps(d_rows_m, indent=2) + "\n")
@@ -2433,10 +2476,19 @@ async def main_async(args: argparse.Namespace) -> None:
         if __import__("os").environ.get("ONLY","") in ("","d0"):
             if args.init_1step:
                 # Resume: reuse an existing, already evaluated D0 1-step checkpoint
-                m_d0_1s = load_resume_1step("D0", Path(args.init_1step), seed, res_ch, out_dir)
+                m_d0_1s = load_resume_1step(
+                    "D0", Path(args.init_1step), seed, res_ch, out_dir,
+                    evaluated_here=args.eval_1step_only, vae_paths=[Path(args.abs_vae_ckpt), Path(args.res_vae_ckpt)],
+                )
+                row_extra.update(init_1step_sha256=m_d0_1s["sha256"])
                 if args.eval_1step_only:
+                    row_extra.update(
+                        eval_only_of_checkpoint=True,
+                        train_cost_source="peak_vram_mb and gpu_hours copied from the checkpoint's training run",
+                    )
                     await _eval_and_record("D0_cnn_1step_tf", "P2_D0", "D0", _load_1step_model("D0", Path(args.init_1step), res_ch, device), m_d0_1s)
                     return
+                row_extra.update(gpu_hours_note="includes the 1-step stage's gpu_hours from the checkpoint's training run")
             else:
                 # D0 1-step TF
                 d0_1s, m_d0_1s = await train_d0_cnn(
@@ -2475,10 +2527,19 @@ async def main_async(args: argparse.Namespace) -> None:
         if __import__("os").environ.get("ONLY","") in ("","d3"):
             if args.init_1step:
                 # Resume: reuse an existing, already evaluated D3 1-step checkpoint
-                m_d3_1s = load_resume_1step("D3", Path(args.init_1step), seed, res_ch, out_dir)
+                m_d3_1s = load_resume_1step(
+                    "D3", Path(args.init_1step), seed, res_ch, out_dir,
+                    evaluated_here=args.eval_1step_only, vae_paths=[Path(args.abs_vae_ckpt), Path(args.res_vae_ckpt)],
+                )
+                row_extra.update(init_1step_sha256=m_d3_1s["sha256"])
                 if args.eval_1step_only:
+                    row_extra.update(
+                        eval_only_of_checkpoint=True,
+                        train_cost_source="peak_vram_mb and gpu_hours copied from the checkpoint's training run",
+                    )
                     await _eval_and_record("D3_ded_resid_tf_1step", "P2_D3", "D3", _load_1step_model("D3", Path(args.init_1step), res_ch, device), m_d3_1s)
                     return
+                row_extra.update(gpu_hours_note="includes the 1-step stage's gpu_hours from the checkpoint's training run")
             else:
                 # D3 1-step TF
                 d3_1s, m_d3_1s = await train_d3_1step(

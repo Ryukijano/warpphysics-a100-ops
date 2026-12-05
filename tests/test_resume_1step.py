@@ -69,3 +69,39 @@ def test_width_mismatch_is_rejected(tmp_path):
     dy.BIG_T.update(d_model=128)
     with pytest.raises(RuntimeError):
         dy.load_resume_1step("D3", ck, 42, RES_CH, tmp_path)
+
+
+def test_head_count_mismatch_is_rejected_when_recorded(tmp_path):
+    # n_heads does not change parameter shapes, so only the recorded model_config can catch it.
+    ck = _d3_ckpt(tmp_path / "ck.pt", model_config={**dy._model_config("D3")})
+    dy.BIG_T.update(n_heads=8)
+    with pytest.raises(ValueError, match="model_config"):
+        dy.load_resume_1step("D3", ck, 42, RES_CH, tmp_path)
+
+
+def test_matching_model_config_is_checked(tmp_path):
+    ck = _d3_ckpt(tmp_path / "ck.pt", model_config={**dy._model_config("D3")})
+    dy.load_resume_1step("D3", ck, 42, RES_CH, tmp_path)
+    rec = json.loads((tmp_path / "resume_1step.json").read_text())
+    assert rec["model_config_checked"] is True and "unverified" not in rec
+
+
+def test_missing_model_config_is_recorded_as_unverified(tmp_path):
+    ck = _d3_ckpt(tmp_path / "ck.pt")  # like the 2026-12-03 checkpoints: no model_config
+    dy.load_resume_1step("D3", ck, 42, RES_CH, tmp_path)
+    rec = json.loads((tmp_path / "resume_1step.json").read_text())
+    assert rec["model_config_checked"] is False and "n_heads" in rec["unverified"]
+
+
+def test_provenance_note_matches_eval_only_mode(tmp_path):
+    ck = _d3_ckpt(tmp_path / "ck.pt")
+    vae = tmp_path / "vae.pt"
+    vae.write_bytes(b"x")
+    m = dy.load_resume_1step("D3", ck, 42, RES_CH, tmp_path, evaluated_here=True, vae_paths=[vae])
+    rec = json.loads((tmp_path / "resume_1step.json").read_text())
+    assert "evaluated in this run" in rec["note"] and "not retrained or re-evaluated" not in rec["note"]
+    assert rec["vae_files_now"] == {str(vae): "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}
+    assert m["sha256"] == rec["sha256"]
+    dy.load_resume_1step("D3", ck, 42, RES_CH, tmp_path)
+    rec = json.loads((tmp_path / "resume_1step.json").read_text())
+    assert "not retrained or re-evaluated" in rec["note"]
