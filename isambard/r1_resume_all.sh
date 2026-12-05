@@ -11,8 +11,9 @@
 # (--eval-1step-only, no training): the same-data, same-hardware baseline for the resumed 2/4-step rows.
 # Set GRAD_CKPT=1 to add --grad-ckpt (D3 activation checkpointing: same arithmetic, less GPU memory);
 # run names get a _gc suffix. RUN_FILTER=<run name> submits only that row.
-# MEM=<sbatch --mem value> overrides host memory (the 1-GPU default, 115000M, is borderline for the
-# cloth_v2 runs: two v2 jobs were OOM-killed while loading data; 230000M worked).
+# MEM=<sbatch --mem value> overrides host memory. Without MEM, cloth_v2 runs request 230000M: the 1-GPU
+# default, 115000M, OOM-killed two v2 jobs while loading data. cloth_v1 runs keep the default.
+# Exit status is non-zero if any run was skipped or any sbatch call failed.
 source "$(dirname "$0")/common.sh"
 V1="--data-dir data/cloth_v1"
 V2="--data-dir data/cloth_v2 --abs-cache artifacts/e1_v2 --res-cache artifacts/phase2_reps_v2 --abs-vae-ckpt artifacts/e1_v2/spatial_vae_kl1e-4.pt --res-vae-ckpt artifacts/phase2_reps_v2/resid_vae_8x8x16.pt"
@@ -25,6 +26,7 @@ RUNS_TABLE=(
 )
 declare -A ONE_STEP=([d3]=D3_ded_resid_tf_1step_s42.pt [d0]=D0_cnn_1step_tf_s42.pt)
 SUBMIT=0; [ "${1:-}" = "--submit" ] && SUBMIT=1
+FAILED=0
 for row in "${RUNS_TABLE[@]}"; do
   IFS='|' read -r name only flags <<< "${row}"
   [ -n "${RUN_FILTER:-}" ] && [ "${name}" != "${RUN_FILTER}" ] && continue
@@ -33,6 +35,7 @@ for row in "${RUNS_TABLE[@]}"; do
     mapfile -t hits < <(find "${CKPT_HF}/rerun_dec3/${name}" -name "${ONE_STEP[$only]}" 2>/dev/null)
     if [ "${#hits[@]}" -ne 1 ]; then
       echo "SKIP ${name}: expected one ${ONE_STEP[$only]} under ${CKPT_HF}/rerun_dec3/${name}, found ${#hits[@]}" >&2
+      FAILED=1
       continue
     fi
     init=${hits[0]}
@@ -43,10 +46,15 @@ for row in "${RUNS_TABLE[@]}"; do
     run_name="${name}_gh200_eval1step"; flags="${flags} --eval-1step-only"
   fi
   if [ "${GRAD_CKPT:-0}" = "1" ]; then run_name="${run_name}_gc"; flags="${flags} --grad-ckpt"; fi
-  cmd=(sbatch --job-name="wp_${run_name}" ${MEM:+--mem=${MEM}}
+  mem=${MEM:-}
+  [ -z "${mem}" ] && [[ "${flags}" == *cloth_v2* ]] && mem=230000M
+  cmd=(sbatch --job-name="wp_${run_name}" ${mem:+--mem=${mem}}
        --export=ALL,RUN_NAME="${run_name}",ONLY="${only}",RUN_FLAGS="${flags}",INIT_1STEP="${init}"
        "${REPO}/isambard/r1_dynamics.sbatch")
   printf '%q ' "${cmd[@]}"; echo
-  [ "${SUBMIT}" = "1" ] && "${cmd[@]}"
+  if [ "${SUBMIT}" = "1" ]; then
+    "${cmd[@]}" || { echo "SBATCH FAILED for ${run_name}" >&2; FAILED=1; }
+  fi
 done
 [ "${SUBMIT}" = "1" ] || echo "(dry run; add --submit to submit)"
+[ "${FAILED}" = "0" ] || { echo "one or more runs were skipped or not submitted" >&2; exit 1; }
