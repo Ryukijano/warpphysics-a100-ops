@@ -13,6 +13,8 @@
 # run names get a _gc suffix. RUN_FILTER=<run name> submits only that row.
 # MEM=<sbatch --mem value> overrides host memory. Without MEM, cloth_v2 runs request 230000M: the 1-GPU
 # default, 115000M, OOM-killed two v2 jobs while loading data. cloth_v1 runs keep the default.
+# SEED=<n> adds --seed n and a _s<n> suffix to the run name. Resume and eval-only runs must use seed 42,
+# the seed of the downloaded 1-step checkpoints; use FULL=1 for any other seed.
 # Exit status is non-zero if any run was skipped or any sbatch call failed.
 source "$(dirname "$0")/common.sh"
 V1="--data-dir data/cloth_v1"
@@ -26,6 +28,9 @@ RUNS_TABLE=(
 )
 declare -A ONE_STEP=([d3]=D3_ded_resid_tf_1step_s42.pt [d0]=D0_cnn_1step_tf_s42.pt)
 SUBMIT=0; [ "${1:-}" = "--submit" ] && SUBMIT=1
+if [ -n "${SEED:-}" ] && [ "${FULL:-0}" != "1" ] && [ "${SEED}" != "42" ]; then
+  echo "SEED=${SEED} needs FULL=1: the downloaded 1-step checkpoints are seed 42" >&2; exit 2
+fi
 FAILED=0
 for row in "${RUNS_TABLE[@]}"; do
   IFS='|' read -r name only flags <<< "${row}"
@@ -46,6 +51,7 @@ for row in "${RUNS_TABLE[@]}"; do
     run_name="${name}_gh200_eval1step"; flags="${flags} --eval-1step-only"
   fi
   if [ "${GRAD_CKPT:-0}" = "1" ]; then run_name="${run_name}_gc"; flags="${flags} --grad-ckpt"; fi
+  if [ -n "${SEED:-}" ]; then run_name="${run_name}_s${SEED}"; flags="${flags} --seed ${SEED}"; fi
   mem=${MEM:-}
   [ -z "${mem}" ] && [[ "${flags}" == *cloth_v2* ]] && mem=230000M
   cmd=(sbatch --job-name="wp_${run_name}" ${mem:+--mem=${mem}}
