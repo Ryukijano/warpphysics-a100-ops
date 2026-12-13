@@ -36,6 +36,8 @@ Step 3's `verify_hf_download.py` hashes every downloaded file against `MANIFEST.
 
 Step 6 submits one job per run, one GPU each, with the flags from HANDOFF.md's run table and `--init-1step` pointing at that run's downloaded checkpoint. Only the 2-step and 4-step stages train and are evaluated; `resume_1step.json` in the run folder records which checkpoint (path, sha256, best_epoch) the stages started from. `FULL=1 bash repo/isambard/r1_resume_all.sh` instead retrains every stage from scratch on GH200.
 
+HANDOFF item 3 (training-set size against batch size): `SEED=<n> bash repo/isambard/r3_batch_data.sh` (dry run), then `--submit`, submits cells C1–C3 of the approved 2×2 in [`DESIGN_2026-12-13_batch_vs_data.md`](DESIGN_2026-12-13_batch_vs_data.md). C2 and C3 use `--train-subset 200`, a regime-stratified subset of the v2 train split recorded in each run's `train_subset.json`.
+
 ## Changes made for this kit (2026-12-04)
 
 - `cloth_solver.py`: the committed `_libxpbd.so` is an x86-64 Linux build. On aarch64 (and Windows) `ctypes` raised `OSError` and every simulation call failed: 6 of the 15 tests failed on Windows before this change. The loader now tries `_libxpbd.<machine>.so` first, then `_libxpbd.so`. If neither loads, it warns and uses the PyTorch sweep, or raises if `WARPPHYSICS_REQUIRE_XPBD_C=1` (which `e0_data.sbatch` sets).

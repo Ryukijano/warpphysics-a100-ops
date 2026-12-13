@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -203,6 +204,46 @@ def build_gpu_split_pack(
         "H": int(data["H"]),
         "W": int(data["W"]),
     }
+
+
+TRAIN_REGIMES = ("smooth_no_contact", "static_sphere", "moving_sphere")
+
+
+def train_subset_indices(regimes: Sequence[str], n: int) -> Tuple[List[int], Dict[str, int]]:
+    """Deterministic regime-stratified subset of a training split (no RNG).
+
+    Counts follow scripts/gen_scaled_v2.py: n_static = n_moving = round(n*62/180), n_smooth = the rest.
+    The first trajectories of each regime in file order are kept. Returns sorted indices and counts.
+    """
+    unknown = sorted(set(regimes) - set(TRAIN_REGIMES))
+    if unknown:
+        raise ValueError(f"train split has regimes {unknown}; --train-subset knows only {TRAIN_REGIMES}")
+    n_s = round(n * 62 / 180)
+    want = {"smooth_no_contact": n - 2 * n_s, "static_sphere": n_s, "moving_sphere": n_s}
+    if n <= 0 or min(want.values()) < 1:
+        raise ValueError(f"--train-subset {n} is too small for a stratified subset ({want})")
+    picked: List[int] = []
+    for reg, cnt in want.items():
+        idx = [i for i, r in enumerate(regimes) if r == reg][:cnt]
+        if len(idx) < cnt:
+            raise ValueError(f"--train-subset {n} needs {cnt} {reg} trajectories; the split has {len(idx)}")
+        picked += idx
+    return sorted(picked), want
+
+
+def subset_split(data: Dict[str, Any], idx: Sequence[int]) -> Dict[str, Any]:
+    """Keep trajectories idx of a split dict: tensors and lists whose length is the trajectory count K."""
+    K = int(data["V"].shape[0])
+    it = torch.tensor(list(idx), dtype=torch.long)
+    out: Dict[str, Any] = {}
+    for k, v in data.items():
+        if torch.is_tensor(v) and v.dim() > 0 and v.shape[0] == K:
+            out[k] = v.index_select(0, it)
+        elif isinstance(v, list) and len(v) == K:
+            out[k] = [v[i] for i in idx]
+        else:
+            out[k] = v
+    return out
 
 
 def _d0_step(
@@ -2284,6 +2325,20 @@ async def main_async(args: argparse.Namespace) -> None:
     res_norm = NormalizationStats.from_dict(res_ckpt["res_norm"])
 
     train_data = load_split(data_dir, "train")
+    subset_idx: Optional[List[int]] = None
+    subset_record: Dict[str, Any] = {}
+    if args.train_subset:
+        k_full = int(train_data["V"].shape[0])
+        subset_idx, subset_counts = train_subset_indices(train_data["regime"], args.train_subset)
+        train_data = subset_split(train_data, subset_idx)
+        subset_sha = hashlib.sha256(json.dumps(subset_idx).encode()).hexdigest()
+        subset_record = {
+            "train_subset_n": len(subset_idx), "train_subset_sha256": subset_sha, "train_pool_n": k_full,
+            "counts_per_regime": subset_counts, "rule": "first n per regime in file order (train_subset_indices)",
+            "indices": subset_idx, "seeds": [int(s) for s in train_data["seeds"].tolist()] if "seeds" in train_data else None,
+        }
+        (out_dir / "train_subset.json").write_text(json.dumps(subset_record, indent=2) + "\n")
+        print(f"Train subset: {len(subset_idx)} of {k_full} trajectories {subset_counts} sha256={subset_sha[:16]}")
     val_data = load_split(data_dir, "val")
     tid_data = load_split(data_dir, "test_id")
     tood_data = load_split(data_dir, "test_ood")
@@ -2300,6 +2355,15 @@ async def main_async(args: argparse.Namespace) -> None:
     z_abs_va = torch.load(abs_cache / f"latents_{abs_tag}_val.pt", map_location="cpu", weights_only=False).to(device, dtype=torch.float32)
     z_res_tr = torch.load(res_cache / f"res_latents_{res_tag}_train.pt", map_location="cpu", weights_only=False).to(device, dtype=torch.float32)
     z_res_va = torch.load(res_cache / f"res_latents_{res_tag}_val.pt", map_location="cpu", weights_only=False).to(device, dtype=torch.float32)
+    if subset_idx is not None:
+        # The train caches hold one entry per pool trajectory, in train.pt order; keep the same rows.
+        k_pool = subset_record["train_pool_n"]
+        for name, z in (("abs", z_abs_tr), ("res", z_res_tr)):
+            if int(z.shape[0]) != k_pool:
+                raise ValueError(f"{name} train latent cache has {z.shape[0]} trajectories; train.pt has {k_pool}")
+        it = torch.tensor(subset_idx, dtype=torch.long, device=device)
+        z_abs_tr = z_abs_tr.index_select(0, it)
+        z_res_tr = z_res_tr.index_select(0, it)
 
     # Precompute 1-step vel+gravity base latents on train/val once (cached to disk for resume)
     vel_cache_p = out_dir / "vel_base_latents_train_val.pt"
@@ -2404,6 +2468,10 @@ async def main_async(args: argparse.Namespace) -> None:
             det_p.write_text(json.dumps(list(by_id_d.values()), indent=2) + "\n")
 
     row_extra: Dict[str, Any] = {}  # provenance keys added to every eval row (set when resuming)
+    if subset_record:
+        row_extra.update(train_subset_n=subset_record["train_subset_n"],
+                         train_subset_sha256=subset_record["train_subset_sha256"],
+                         train_pool_n=subset_record["train_pool_n"])
 
     async def _eval_and_record(
         method_name: str,
@@ -2641,6 +2709,11 @@ def main() -> None:
     parser.add_argument("--n-heads", type=int, default=6)
     parser.add_argument("--batch-mult", type=float, default=1.0)
     parser.add_argument(
+        "--train-subset", type=int, default=0,
+        help="Train on a regime-stratified subset of N trajectories of the train split (first N per regime in "
+        "file order, counts as in gen_scaled_v2.py). Val and test splits are untouched. 0 (default): full split.",
+    )
+    parser.add_argument(
         "--init-1step", default="",
         help="Existing 1-step checkpoint (D0_cnn_1step_tf_s<seed>.pt or D3_ded_resid_tf_1step_s<seed>.pt). "
         "Skips 1-step training and evaluation and runs only the 2-step and 4-step stages from it. "
@@ -2658,6 +2731,10 @@ def main() -> None:
     )
     args = parser.parse_args()
     DedicatedResidualLatentTransformer.grad_checkpoint = bool(args.grad_ckpt)
+    if args.train_subset < 0:
+        parser.error("--train-subset must be >= 0")
+    if args.train_subset and args.init_1step:
+        parser.error("--train-subset cannot be combined with --init-1step (the checkpoint was trained on another set)")
     if args.eval_1step_only and not args.init_1step:
         parser.error("--eval-1step-only needs --init-1step")
     if args.init_1step:
