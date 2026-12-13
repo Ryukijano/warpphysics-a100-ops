@@ -14,7 +14,11 @@
 # MEM=<sbatch --mem value> overrides host memory. Without MEM, cloth_v2 runs request 230000M: the 1-GPU
 # default, 115000M, OOM-killed two v2 jobs while loading data. cloth_v1 runs keep the default.
 # SEED=<n> adds --seed n and a _s<n> suffix to the run name. Resume and eval-only runs must use seed 42,
-# the seed of the downloaded 1-step checkpoints; use FULL=1 for any other seed.
+# the seed of the downloaded 1-step checkpoints; use FULL=1 for any other seed. SEED must be a plain
+# non-negative integer without leading zeros (42, not 042), so the _s<n> folder name matches the
+# runner's eval file names and isambard/aggregate_seeds.py finds it.
+# A run is skipped (and the exit status is non-zero) if its runs/ folder already exists or a job with
+# the same name is already queued or running; r1_dynamics.sbatch also claims the folder atomically.
 # Exit status is non-zero if any run was skipped or any sbatch call failed.
 source "$(dirname "$0")/common.sh"
 V1="--data-dir data/cloth_v1"
@@ -28,6 +32,9 @@ RUNS_TABLE=(
 )
 declare -A ONE_STEP=([d3]=D3_ded_resid_tf_1step_s42.pt [d0]=D0_cnn_1step_tf_s42.pt)
 SUBMIT=0; [ "${1:-}" = "--submit" ] && SUBMIT=1
+if [ -n "${SEED:-}" ] && ! [[ "${SEED}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+  echo "SEED=${SEED} is not a plain non-negative integer (no sign, no leading zeros)" >&2; exit 2
+fi
 if [ -n "${SEED:-}" ] && [ "${FULL:-0}" != "1" ] && [ "${SEED}" != "42" ]; then
   echo "SEED=${SEED} needs FULL=1: the downloaded 1-step checkpoints are seed 42" >&2; exit 2
 fi
@@ -52,6 +59,12 @@ for row in "${RUNS_TABLE[@]}"; do
   fi
   if [ "${GRAD_CKPT:-0}" = "1" ]; then run_name="${run_name}_gc"; flags="${flags} --grad-ckpt"; fi
   if [ -n "${SEED:-}" ]; then run_name="${run_name}_s${SEED}"; flags="${flags} --seed ${SEED}"; fi
+  if [ -e "${RUNS}/${run_name}" ]; then
+    echo "SKIP ${run_name}: ${RUNS}/${run_name} already exists" >&2; FAILED=1; continue
+  fi
+  if command -v squeue >/dev/null 2>&1 && [ -n "$(squeue -h -u "${USER}" -n "wp_${run_name}" -o %i 2>/dev/null)" ]; then
+    echo "SKIP ${run_name}: a job named wp_${run_name} is already queued or running" >&2; FAILED=1; continue
+  fi
   mem=${MEM:-}
   [ -z "${mem}" ] && [[ "${flags}" == *cloth_v2* ]] && mem=230000M
   cmd=(sbatch --job-name="wp_${run_name}" ${mem:+--mem=${mem}}

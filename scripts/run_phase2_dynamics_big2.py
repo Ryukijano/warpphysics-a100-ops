@@ -35,6 +35,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -2467,7 +2468,11 @@ async def main_async(args: argparse.Namespace) -> None:
             r.update(row_extra)
 
         _print_compact_table(method_name, d_rows_m)
-        (out_dir / f"eval_{method_name}_s{seed}.json").write_text(json.dumps(d_rows_m, indent=2) + "\n")
+        # Write to a temp name and rename, so a reader (isambard/aggregate_seeds.py) never sees half a file.
+        eval_p = out_dir / f"eval_{method_name}_s{seed}.json"
+        eval_tmp = eval_p.with_name(eval_p.name + ".tmp")
+        eval_tmp.write_text(json.dumps(d_rows_m, indent=2) + "\n")
+        os.replace(eval_tmp, eval_p)
         torch.save(demo_store, rollouts_p)
         await _flush_model_rows(c_rows_m, d_rows_m)
 
