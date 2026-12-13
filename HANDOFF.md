@@ -53,7 +53,7 @@ Common environment: `PYTHONPATH=src:warp_ops/shim`, `PYTORCH_CUDA_ALLOC_CONF=exp
 ## What is left, in priority order
 
 1. Finish the 2-step and 4-step stages of the scaled rerun, which were cut off when compute credits ran out on 2026-12-03. Only 1-step checkpoints and evaluations exist for those runs.
-2. Add seeds. The canonical tables are seed 42 only; some scaled runs also have seed 43. Report spread before claiming that any method beats another.
+2. Add seeds. The canonical tables are seed 42 only; some scaled runs also have seed 43. Report spread before claiming that any method beats another. On 2026-12-12 all four rerun configs were retrained from scratch on GH200 at seeds 42, 43 and 44 (single platform). Per-seed values, mean and spread are in [isambard/RESULTS_2026-12-12_gh200_seeds.md](isambard/RESULTS_2026-12-12_gh200_seeds.md). The canonical tables are unchanged.
 3. Separate data size from batch size. The v2 runs use batch 1024 and the v1 runs 256, so the two effects are confounded in the scaling comparison.
 4. Diagnose why D3 recursive training worsens validation error, most clearly at 4 steps (see INVALIDATED.md). This is a diagnosis task, not a retuning task.
 5. Scale D1 and D2 (`--stage d1_d2`); only D0 and D3 were scaled.
