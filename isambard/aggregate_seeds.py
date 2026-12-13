@@ -4,9 +4,10 @@ Reads <runs_dir>/<config>_s<seed>/eval_*.json for every (config, seed) pair give
 regime_subset "all", and writes one Markdown table per config and split. Values are copied from the
 eval files unrounded; mean and std (n-1) are computed here and labelled as derived. Nothing is filled
 in. Each of these is reported as "PROBLEM:" and makes the exit status 1:
-  - a run folder with no eval files, or an eval file that cannot be read or parsed;
+  - a run folder with no eval files, an eval file that cannot be read or parsed, or a malformed row;
+  - a pos_rmse_mm that is NaN or infinite (kept out of the table and the mean);
   - a run without an exit_code file (still running, killed, or launched before r1_dynamics.sbatch
-    wrote one; pass --allow-missing-exit-code for those) or with a non-zero exit_code;
+    wrote one; pass --allow-missing-exit-code for those), or an unreadable or non-zero exit_code;
   - a row whose seed differs from the folder's seed;
   - an expected stage (--stages) with no evaluation in any seed of a config;
   - a method evaluated in a config but missing a split, horizon or seed there.
@@ -16,7 +17,10 @@ Usage:
   python isambard/aggregate_seeds.py RUNS_DIR OUT.md --seeds 42 43 44 \
       --configs d3_512_v2_rerun_gh200_full d3_768_v2_rerun_gh200_full_gc \
                 d3_768_v1_rerun_gh200_full d0_192_v1_rerun_gh200_full
-  Eval-only runs: add --stages 1step.
+  Which stages a run evaluates depends on how r1_resume_all.sh launched it:
+    FULL=1 (from scratch)   1step 2step 4step   (the default)
+    resume (no FULL)        --stages 2step 4step   (the 1-step checkpoint is reused, not re-evaluated)
+    EVAL1STEP=1             --stages 1step
 """
 from __future__ import annotations
 
@@ -41,9 +45,13 @@ def load_runs(
         run = runs_dir / f"{config}_s{seed}"
         exit_p = run / "exit_code"
         if exit_p.is_file():
-            code = exit_p.read_text().strip()
-            if code != "0":
-                problems.append(f"{run.name}: exit_code {code!r}")
+            try:
+                code = exit_p.read_text(encoding="utf-8").strip()
+            except (OSError, ValueError) as e:
+                problems.append(f"{run.name}: exit_code unreadable ({type(e).__name__})")
+            else:
+                if code != "0":
+                    problems.append(f"{run.name}: exit_code {code[:20]!r}")
         elif require_exit_code and run.is_dir():
             problems.append(f"{run.name}: no exit_code file (still running, killed, or launched before the marker)")
         files = sorted(run.glob("eval_*.json"))
@@ -52,17 +60,31 @@ def load_runs(
             continue
         for f in files:
             try:
-                rows = json.loads(f.read_text())
+                rows = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, ValueError) as e:
                 problems.append(f"{run.name}/{f.name}: unreadable ({type(e).__name__})")
                 continue
-            for r in rows:
-                if r.get("regime_subset") != "all" or r.get("split") not in SPLITS:
+            if not isinstance(rows, list):
+                problems.append(f"{run.name}/{f.name}: top level is {type(rows).__name__}, not a list of rows")
+                continue
+            for i, r in enumerate(rows):
+                try:
+                    if r.get("regime_subset") != "all" or r.get("split") not in SPLITS:
+                        continue
+                    row_seed = int(r.get("seed", -1))
+                    if row_seed != seed:
+                        problems.append(f"{f.name}: row seed {r.get('seed')} != {seed}")
+                        continue
+                    key = (str(r["method"]), r["split"], int(r["horizon"]), seed)
+                    v = float(r["pos_rmse_mm"])
+                except (AttributeError, KeyError, TypeError, ValueError) as e:
+                    problems.append(f"{run.name}/{f.name}: row {i} malformed ({type(e).__name__})")
                     continue
-                if int(r.get("seed", -1)) != seed:
-                    problems.append(f"{f.name}: row seed {r.get('seed')} != {seed}")
+                if not math.isfinite(v):
+                    # Kept out of the table and the mean; the completeness check then lists the gap too.
+                    problems.append(f"{run.name}/{f.name}: {key[0]} {key[1]} h={key[2]} pos_rmse_mm is {v!r}")
                     continue
-                values[(r["method"], r["split"], int(r["horizon"]), seed)] = float(r["pos_rmse_mm"])
+                values[key] = v
     return values, problems
 
 
@@ -147,7 +169,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--seeds", type=int, nargs="+", required=True)
     ap.add_argument("--configs", nargs="+", required=True)
     ap.add_argument("--stages", nargs="+", default=list(STAGE_ORDER), choices=STAGE_ORDER,
-                    help="stages every config must have evaluated (default: all three)")
+                    help="stages every config must have evaluated (default: all three; resume runs: 2step 4step; "
+                         "eval-only runs: 1step)")
     ap.add_argument("--allow-missing-exit-code", action="store_true",
                     help="accept runs launched before r1_dynamics.sbatch wrote exit_code")
     args = ap.parse_args(argv)

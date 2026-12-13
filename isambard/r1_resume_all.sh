@@ -15,7 +15,7 @@
 # default, 115000M, OOM-killed two v2 jobs while loading data. cloth_v1 runs keep the default.
 # SEED=<n> adds --seed n and a _s<n> suffix to the run name. Resume and eval-only runs must use seed 42,
 # the seed of the downloaded 1-step checkpoints; use FULL=1 for any other seed. SEED must be a plain
-# non-negative integer without leading zeros (42, not 042), so the _s<n> folder name matches the
+# non-negative integer without leading zeros (42, not 042), at most 4294967295, so the _s<n> folder name matches the
 # runner's eval file names and isambard/aggregate_seeds.py finds it.
 # A run is skipped (and the exit status is non-zero) if its runs/ folder already exists or a job with
 # the same name is already queued or running; r1_dynamics.sbatch also claims the folder atomically.
@@ -34,6 +34,11 @@ declare -A ONE_STEP=([d3]=D3_ded_resid_tf_1step_s42.pt [d0]=D0_cnn_1step_tf_s42.
 SUBMIT=0; [ "${1:-}" = "--submit" ] && SUBMIT=1
 if [ -n "${SEED:-}" ] && ! [[ "${SEED}" =~ ^(0|[1-9][0-9]*)$ ]]; then
   echo "SEED=${SEED} is not a plain non-negative integer (no sign, no leading zeros)" >&2; exit 2
+fi
+# np.random.seed accepts 0..2**32-1. Compare as strings (length, then lexically) so huge values cannot
+# overflow bash arithmetic.
+if [ -n "${SEED:-}" ] && { [ "${#SEED}" -gt 10 ] || { [ "${#SEED}" -eq 10 ] && [[ "${SEED}" > "4294967295" ]]; }; }; then
+  echo "SEED=${SEED} is above 4294967295, the largest seed np.random.seed accepts" >&2; exit 2
 fi
 if [ -n "${SEED:-}" ] && [ "${FULL:-0}" != "1" ] && [ "${SEED}" != "42" ]; then
   echo "SEED=${SEED} needs FULL=1: the downloaded 1-step checkpoints are seed 42" >&2; exit 2

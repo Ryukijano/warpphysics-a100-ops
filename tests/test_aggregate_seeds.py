@@ -127,3 +127,44 @@ def test_main_exit_status(tmp_path):
     _complete_run(tmp_path, 42, 1.0)
     assert agg.main([str(tmp_path), str(tmp_path / "ok.md"), "--seeds", "42", "--configs", "cfg"]) == 0
     assert agg.main([str(tmp_path), str(tmp_path / "bad.md"), "--seeds", "42", "43", "--configs", "cfg"]) == 1
+
+
+@pytest.mark.parametrize("content", ['{"rows": []}', '[1, 2]', '[{"split": "test_id", "regime_subset": "all", "seed": 42}]',
+                                     '[{"method": "m", "split": "test_id", "regime_subset": "all", "horizon": "x", '
+                                     '"seed": 42, "pos_rmse_mm": 1.0}]'])
+def test_malformed_eval_content_is_a_problem_not_a_crash(tmp_path, content):
+    run = _complete_run(tmp_path, 42, 1.0)
+    (run / "eval_extra_s42.json").write_text(content)
+    text = agg.render(tmp_path, ["cfg"], [42])
+    assert "PROBLEM: cfg_s42/eval_extra_s42.json:" in text
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity"])
+def test_non_finite_value_is_a_problem_and_kept_out_of_the_mean(tmp_path, bad):
+    _complete_run(tmp_path, 42, 1.0)
+    run = _complete_run(tmp_path, 43, 2.0)
+    p = run / f"eval_{STAGES[0]}_s43.json"
+    rows = json.loads(p.read_text())
+    rows[0]["pos_rmse_mm"] = float(bad.replace("Infinity", "inf"))  # test_id, h=1
+    p.write_text(json.dumps(rows))  # json writes NaN / Infinity literals
+    text = agg.render(tmp_path, ["cfg"], [42, 43])
+    assert f"{STAGES[0]} test_id h=1 pos_rmse_mm is" in text
+    assert f"PROBLEM: cfg: {STAGES[0]} test_id h=1 missing for seed(s) 43" in text
+    cells = _line(text, STAGES[0], 1)
+    assert cells[3] == "missing" and cells[4] == "1"
+
+
+def test_unreadable_exit_code_is_a_problem_not_a_crash(tmp_path):
+    run = _complete_run(tmp_path, 42, 1.0)
+    (run / "exit_code").write_bytes(b"\xff\xfe\x00")  # not UTF-8
+    text = agg.render(tmp_path, ["cfg"], [42])
+    assert "PROBLEM: cfg_s42: exit_code unreadable" in text
+
+
+def test_resume_runs_pass_with_their_stages(tmp_path):
+    for seed in (42, 43):  # resume runs: 2-step and 4-step evals only
+        for m in STAGES[1:]:
+            _write(tmp_path / f"cfg_s{seed}", m, seed, 1.0)
+        (tmp_path / f"cfg_s{seed}" / "exit_code").write_text("0\n")
+    assert "no 1step evaluation" in agg.render(tmp_path, ["cfg"], [42, 43])
+    assert "PROBLEM" not in agg.render(tmp_path, ["cfg"], [42, 43], stages=("2step", "4step"))
