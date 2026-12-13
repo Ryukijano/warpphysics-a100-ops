@@ -15,7 +15,7 @@ HANDOFF.md "What is left" item 2 (add seeds). All four rerun configs were retrai
 | d3_768_v1 | 9318042 | 9318056 | 9318064 | 00:13:37 to 00:13:44 |
 | d0_192_v1 | 9318046 | 9318059 | 9318065 | 00:20:32 to 00:20:46 |
 
-- **Outputs:** `/projects/u6xn/warpphysics/runs/<config>_rerun_gh200_full[_gc]_s<seed>/`. The tables below were produced by `isambard/aggregate_seeds.py` (also saved as `runs/gh200_full_seeds_tables.md`).
+- **Outputs:** `/projects/u6xn/warpphysics/runs/<config>_rerun_gh200_full[_gc]_s<seed>/`. The tables below were produced by `isambard/aggregate_seeds.py` (also saved as `runs/gh200_full_seeds_tables.md`). On 2026-12-13 the stricter aggregator (complete stage/split/horizon/seed grid, readable files) was re-run on these runs with `--allow-missing-exit-code`, because they predate the `exit_code` marker: exit 0, no PROBLEM lines, and all 96 table rows identical to those below.
 - **Checkpoints:** every checkpoint records `model_config`, and the recorded values match HANDOFF's widths and head counts.
 
 ## Selection
