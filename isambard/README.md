@@ -59,6 +59,8 @@ HANDOFF item 3 (training-set size against batch size): `SEED=<n> bash repo/isamb
 
 Each is one window out of 190 (test_id) or 240 (test_ood), from a single seed, so use the tables in RESULTS_2026-12-04_gh200_resume.md for any comparison.
 
+[`render_cells.py`](render_cells.py) renders the batch-vs-data cells C0-C3 (seed 42) on one window: the reference solver and each cell's 4-step recursive model, coloured by per-vertex error on one shared scale, plus a per-step RMSE plot. `figures/bd_cells_s42_test_id_moving_sphere.gif` (test_id_traj25_t40) and `figures/bd_cells_s42_test_ood_static_sphere.gif` (test_ood_traj4_t40) were rendered on 2026-12-13. They are single windows from a single seed; use RESULTS_2026-12-13_gh200_batch_vs_data.md for any comparison.
+
 ## Caveats to carry into any write-up
 
 - **Mixed provenance in resume runs.** The 1-step checkpoints were trained on Qualia A100s on the original datasets; the 2-step and 4-step stages would train on GH200 on regenerated datasets and caches. The original datasets were never stored, so bit-identity cannot be checked. The aarch64 C kernel and GH200 bf16/TF32 arithmetic may differ slightly from the A100 build. Report resume rows as "1-step on A100 (Qualia), 2/4-step on GH200", or use `FULL=1` for a single-platform series.
