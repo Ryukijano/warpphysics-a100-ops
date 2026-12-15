@@ -7,7 +7,10 @@ and the solver floor (dotted). One window is an illustration, not a benchmark.
 The view box covers the reference and every model frame, and coordinates are drawn unclipped, so a rollout
 that leaves the reference's region is shown where it is (the reference then looks smaller).
 
-  python isambard/render_physics_check.py <window.pt> <out.gif> "<label>"
+  python isambard/render_physics_check.py <window.pt> <out.gif> "<label>" [dpi]
+
+The optional dpi (default 80) sets the frame resolution. A fifth argument "video" drops the figure title,
+enlarges the panel labels and zooms the 3D boxes (isambard/make_physics_check_video.py uses dpi 160, video).
 """
 
 import os
@@ -24,6 +27,8 @@ from matplotlib.colors import LogNorm  # noqa: E402
 from PIL import Image  # noqa: E402
 
 src, out, label = sys.argv[1:4]
+DPI = int(sys.argv[4]) if len(sys.argv) > 4 else 80
+VIDEO = len(sys.argv) > 5 and sys.argv[5] == "video"
 d = torch.load(src, map_location="cpu", weights_only=True)
 tags = sorted({k.split("|")[0] for k in d if "|" in k}, key=lambda t: ("1step" not in t, "2step" not in t))
 NAMES = {"1step": "1-step", "2step": "2-step", "4step": "4-step"}
@@ -71,12 +76,14 @@ def sphere(ax, ctr, r):
 frames = []
 n = 1 + len(tags)
 for h in range(1, T):
-    fig = plt.figure(figsize=(3.1 * n + 0.6, 3.8), dpi=80, facecolor="#0e1117")
-    fig.suptitle(f"{label}  |  {split} traj {k}, t0={t0}  |  step +{h:02d} ({h/60.0:.2f} s)  |  colour: one-frame "
-                 f"solver defect per vertex, 0.1-{vmax:.0f} mm (log)", color="white", fontsize=10, y=0.98)
-    panels = [("Reference XPBD", gt[h], None)]
+    fig = plt.figure(figsize=(3.1 * n + 0.6, 3.8 if not VIDEO else 3.5), dpi=DPI, facecolor="#0e1117")
+    if not VIDEO:
+        fig.suptitle(f"{label}  |  {split} traj {k}, t0={t0}  |  step +{h:02d} ({h/60.0:.2f} s)  |  colour: one-frame "
+                     f"solver defect per vertex, 0.1-{vmax:.0f} mm (log)", color="white", fontsize=10, y=0.98)
+    panels = [("Reference solver" if VIDEO else "Reference XPBD", gt[h], None)]
     for t in tags:
-        panels.append((f"{short(t)} model\nstep defect {rms(op[t][h - 1]):.2f} mm RMS", V[t][h], op[t][h - 1]))
+        panels.append((f"{short(t)} model\n{rms(op[t][h - 1]):.1f} mm" if VIDEO
+                       else f"{short(t)} model\nstep defect {rms(op[t][h - 1]):.2f} mm RMS", V[t][h], op[t][h - 1]))
     for i, (title, P, e) in enumerate(panels, 1):
         ax = fig.add_subplot(1, n, i, projection="3d", facecolor="#0e1117")
         G = P.reshape(H, W, 3)
@@ -92,14 +99,17 @@ for h in range(1, T):
                             linewidth=0.1, edgecolor="#222222", shade=False)
         ax.set_xlim(c[0] - half, c[0] + half); ax.set_ylim(c[2] - half, c[2] + half)
         ax.set_zlim(c[1] - half, c[1] + half); ax.view_init(elev=18, azim=35)
-        ax.set_title(title, color="white", fontsize=10, pad=2)
+        ax.set_title(title, color="white", fontsize=15 if VIDEO else 10, pad=2)
+        if VIDEO:
+            ax.set_box_aspect(None, zoom=1.3)
         ax.set_xticks([]); ax.set_yticks([]); ax.set_zticks([])
         for pane in (ax.xaxis.pane, ax.yaxis.pane, ax.zaxis.pane):
             pane.set_facecolor("#161b22"); pane.set_edgecolor("#30363d")
-    cax = fig.add_axes([0.965, 0.12, 0.01, 0.68])
+    cax = fig.add_axes([0.935, 0.12, 0.01, 0.66] if VIDEO else [0.965, 0.12, 0.01, 0.68])
     cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax)
-    cb.ax.tick_params(colors="white", labelsize=7); cb.set_label("mm", color="white", fontsize=8)
-    fig.subplots_adjust(left=0.01, right=0.95, top=0.86, bottom=0.02, wspace=0.02)
+    cb.ax.tick_params(colors="white", labelsize=10 if VIDEO else 7)
+    cb.set_label("mm", color="white", fontsize=12 if VIDEO else 8)
+    fig.subplots_adjust(left=0.01, right=0.92 if VIDEO else 0.95, top=0.84 if VIDEO else 0.86, bottom=0.02, wspace=0.02)
     fig.canvas.draw()
     frames.append(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())
     plt.close(fig)

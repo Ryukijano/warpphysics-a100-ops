@@ -4,3 +4,5 @@ __pycache__/
 .env
 warp_ops/results/
 src/warpphysics/physics/_libxpbd.*.so
+# Rendered social videos (regenerate with isambard/make_physics_check_video.py)
+isambard/figures/video/
