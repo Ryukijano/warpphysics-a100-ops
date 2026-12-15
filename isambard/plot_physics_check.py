@@ -12,6 +12,7 @@ Values are the medians stored in the JSON; lines over seeds are the mean of the 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -36,6 +37,14 @@ STAGE_NAMES = ("1-step", "2-step", "4-step")
 STAGE_COLORS = ("#9ecae1", "#4292c6", "#08306b")
 BUCKETS = ("non_contact", "contact", "contact_onset", "contact_separation", "contact_transition")
 HS = list(range(1, 33))
+
+
+def save(fig, path: Path) -> None:
+    """Write the figure atomically (temporary file, then rename)."""
+    tmp = path.with_name(f"{path.stem}.tmp{os.getpid()}{path.suffix}")
+    fig.savefig(tmp)
+    os.replace(tmp, path)
+    plt.close(fig)
 
 
 def med(d, split, kind, method, h, bucket="all"):
@@ -69,7 +78,7 @@ def main() -> None:
         fig.suptitle(f"{split}: model step vs XPBD solver step from the same state (mean of 3 seed medians)\n"
                      f"solid: from the model's own rollout state; dashed: from the true state. "
                      f"Solver floor median {floor:.2g} mm (off the axis)", fontsize=10)
-        fig.tight_layout(); fig.savefig(out / f"pc_defect_vs_h_{split}.png"); plt.close(fig)
+        fig.tight_layout(); save(fig, out / f"pc_defect_vs_h_{split}.png")
 
         # 2. h=32 by stage, one line per seed.
         fig, ax = plt.subplots(figsize=(7.5, 4.6), dpi=110)
@@ -85,7 +94,7 @@ def main() -> None:
         ax.set_title(f"{split}: what recursive training does to the model's own steps\n"
                      "thin: each seed; thick: mean of seeds", fontsize=10)
         ax.grid(alpha=0.3); ax.legend(fontsize=8)
-        fig.tight_layout(); fig.savefig(out / f"pc_h32_by_stage_{split}.png"); plt.close(fig)
+        fig.tight_layout(); save(fig, out / f"pc_h32_by_stage_{split}.png")
 
         # 3. Buckets at h=32.
         fig, axes = plt.subplots(1, 4, figsize=(14, 4.2), sharey=True, dpi=110)
@@ -102,7 +111,7 @@ def main() -> None:
             ax.set_title(name, fontsize=9); ax.grid(alpha=0.3, axis="y")
         axes[0].set_ylabel("on-policy defect at h=32, median (mm)"); axes[0].legend(fontsize=8)
         fig.suptitle(f"{split}: where the model's own steps go wrong (mean of 3 seed medians; n = windows)", fontsize=10)
-        fig.tight_layout(); fig.savefig(out / f"pc_buckets_{split}.png"); plt.close(fig)
+        fig.tight_layout(); save(fig, out / f"pc_buckets_{split}.png")
     print("wrote", sorted(p.name for p in out.glob("pc_*.png")))
 
 

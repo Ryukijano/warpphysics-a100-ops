@@ -14,6 +14,7 @@ Writes one .pt (tensors only) that isambard/render_physics_check.py turns into a
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import torch
@@ -64,6 +65,7 @@ def main() -> None:
         "gt_V": V[t0:t0 + H + 1].clone(),
         "collider": data["collider"][0, t0:t0 + H + 1].clone(),
         "floor_vertex_mm": per_vertex(S_true_V, V[t0 + 1:t0 + H + 1]),
+        "pinned_mask": tp["pinned"].clone(),
     }
     for tag in a.stages.split(","):
         model, _ = pc.load_model(L["arch"], run_dir / f"{tag}_s{L['seed']}.pt", L["model_config"], res_ch,
@@ -80,7 +82,9 @@ def main() -> None:
     out["meta_split"] = torch.tensor([0 if a.split == "test_id" else 1])
     out["meta_traj_t0"] = torch.tensor([k, t0])
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    torch.save(out, a.out)
+    tmp = f"{a.out}.tmp{os.getpid()}"
+    torch.save(out, tmp)
+    os.replace(tmp, a.out)  # atomic: an interrupted run never leaves a truncated file
     print("wrote", a.out, {kk: tuple(v.shape) for kk, v in out.items()})
 
 

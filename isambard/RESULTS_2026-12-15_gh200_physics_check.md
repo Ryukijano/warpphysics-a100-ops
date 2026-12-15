@@ -87,7 +87,7 @@ So selection does not systematically discard epochs that are more physically con
 - **The failure mode is exposure bias, not bad steps everywhere.** Every D3 variant steps about as well as D0 from true states, and degrades on its own states.
 - **Recursive training mostly does what it should.** It trades a small teacher-forced loss for a lower on-policy defect, and it does this for D3 v2 at both batch sizes as well as for D0.
 - **Where D3 does get worse, the on-policy defect gets worse too.** This is D3-768 v1, 4-step against 2-step, in two of three seeds. The physics check points at the v1 4-step stage itself, not at a metric artefact.
-- **Combined with item 3,** C1 (batch 256 on the 2000-trajectory v2 pool) gives the lowest D3 on-policy defects at every stage. v1 also trains at batch 256, but on a different training pool (180 trajectories) and with a different epoch schedule. The frozen VAE files are byte-identical between the v1 and v2 runs (see Provenance). Which of these differences makes the v1 4-step stage worse is not tested here.
+- **Combined with item 3,** C1 (batch 256 on the 2000-trajectory v2 pool) gives the lowest D3 on-policy defects at every stage. v1 also trains at batch 256, but on a different training pool (180 trajectories) and with a different epoch schedule. The frozen VAE files on disk are byte-identical between the v1 and v2 paths today (see Provenance for what this does and does not establish about the runs). Which of these differences makes the v1 4-step stage worse is not tested here.
 
 ## Provenance added after review (PR #8)
 
@@ -100,13 +100,17 @@ So selection does not systematically discard epochs that are more physically con
   | artifacts/phase2_reps/resid_vae_8x8x16.pt | 178eaff3246ae298968435da709c534d63f229c47ac2fd52cfbfe6bae1dba33b | 2026-12-04T22:30:30 |
   | artifacts/phase2_reps_v2/resid_vae_8x8x16.pt | 178eaff3246ae298968435da709c534d63f229c47ac2fd52cfbfe6bae1dba33b | 2026-12-04T22:30:30 |
 
-  The v1 and v2 runs therefore use the same VAE weights.
+  The v1 and v2 VAE paths hold byte-identical files today. That the training runs and the physics-check jobs used these same bytes is inferred, not recorded:
+  - neither the training runs nor the 2026-12-15 physics-check jobs hashed the VAE files when they ran;
+  - the evidence is today's hashes plus modification times that predate every job, and a modification time can be reset.
+
+  New `physics_check.py` runs record the VAE hashes at load time.
 - **Safer loading.** Dynamics checkpoints are now loaded with `weights_only=True`. All 72 load this way (job 9430778). The VAEs and the dataset still go through the training code's loaders.
 - **Selected vs last epoch.** The Q5 weights column below comes from a tensor-by-tensor comparison of all 36 pairs.
 
 ## Figures
 
-These are in `isambard/figures/`. `isambard/plot_physics_check.py` draws the charts from the 12 JSON files. `isambard/physics_check_window.py` (job 9430621) and `isambard/render_physics_check.py` produce the window GIFs.
+These are in `isambard/figures/`. `isambard/plot_physics_check.py` draws the charts from the 12 JSON files. `isambard/physics_check_window.py` (job 9430621, rerun as job 9431373 to store the pinned mask) and `isambard/render_physics_check.py` produce the window GIFs. In the GIFs, coordinates are drawn unclipped in a view box that covers the reference and every model frame, and the RMS defect uses the data's pinned mask.
 
 - **`pc_defect_vs_h_<split>.png`:** median defect against h for each configuration and stage. On-policy is solid, teacher-forced is dashed, and vel+gravity one-step is dotted.
 - **`pc_h32_by_stage_<split>.png`:** on-policy defect at h=32 by stage, one thin line per seed, with a thick line for the mean.
