@@ -36,6 +36,8 @@ Step 3's `verify_hf_download.py` hashes every downloaded file against `MANIFEST.
 
 Step 6 submits one job per run, one GPU each, with the flags from HANDOFF.md's run table and `--init-1step` pointing at that run's downloaded checkpoint. Only the 2-step and 4-step stages train and are evaluated; `resume_1step.json` in the run folder records which checkpoint (path, sha256, best_epoch) the stages started from. `FULL=1 bash repo/isambard/r1_resume_all.sh` instead retrains every stage from scratch on GH200.
 
+HANDOFF item 3 (training-set size against batch size): `SEED=<n> bash repo/isambard/r3_batch_data.sh` (dry run), then `--submit`, submits cells C1–C3 of the approved 2×2 in [`DESIGN_2026-12-13_batch_vs_data.md`](DESIGN_2026-12-13_batch_vs_data.md). C2 and C3 use `--train-subset 200`, a regime-stratified subset of the v2 train split recorded in each run's `train_subset.json`.
+
 ## Changes made for this kit (2026-12-04)
 
 - `cloth_solver.py`: the committed `_libxpbd.so` is an x86-64 Linux build. On aarch64 (and Windows) `ctypes` raised `OSError` and every simulation call failed: 6 of the 15 tests failed on Windows before this change. The loader now tries `_libxpbd.<machine>.so` first, then `_libxpbd.so`. If neither loads, it warns and uses the PyTorch sweep, or raises if `WARPPHYSICS_REQUIRE_XPBD_C=1` (which `e0_data.sbatch` sets).
@@ -56,6 +58,8 @@ Step 6 submits one job per run, one GPU each, with the flags from HANDOFF.md's r
 - d3_768_v2, test_ood, static sphere.
 
 Each is one window out of 190 (test_id) or 240 (test_ood), from a single seed, so use the tables in RESULTS_2026-12-04_gh200_resume.md for any comparison.
+
+[`render_cells.py`](render_cells.py) renders the batch-vs-data cells C0-C3 (seed 42) on one window: the reference solver and each cell's 4-step recursive model, coloured by per-vertex error on one shared scale, plus a per-step RMSE plot. `figures/bd_cells_s42_test_id_moving_sphere.gif` (test_id_traj25_t40) and `figures/bd_cells_s42_test_ood_static_sphere.gif` (test_ood_traj4_t40) were rendered on 2026-12-13. They are single windows from a single seed; use RESULTS_2026-12-13_gh200_batch_vs_data.md for any comparison.
 
 ## Caveats to carry into any write-up
 
