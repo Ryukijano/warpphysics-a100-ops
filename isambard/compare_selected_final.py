@@ -47,7 +47,7 @@ def main() -> None:
     res = {"pairs": pairs, "n_pairs": len(pairs), "n_identical": sum(p["identical"] for p in pairs),
            "vae_files": vaes, "loaded_with": "torch.load(weights_only=True)",
            "written_utc": dt.datetime.now(dt.timezone.utc).isoformat()}
-    out.write_text(json.dumps(res, indent=1) + "\n")
+    pc.atomic_write_json(out, res)
     print("wrote", out, res["n_identical"], "of", res["n_pairs"], "identical")
 
 

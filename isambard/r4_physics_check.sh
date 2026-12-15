@@ -9,7 +9,8 @@
 # name is queued or running, or if its output folder exists. The job itself claims the folder with an atomic mkdir.
 # A folder left by a failed or killed job (no exit_code 0 with physics_check.json) blocks resubmission; with
 # RECLAIM=1 and --submit it is moved to ${WP}/physics_check_failed/<run>_<UTC time> (never deleted) and the run
-# is resubmitted. A finished run (exit_code 0 and physics_check.json) is never reclaimed.
+# is resubmitted. A finished run (exit_code 0 and physics_check.json) is never reclaimed. Reclaim fails closed: it
+# needs squeue to run without error and to show no job of that name, checked again right before the move.
 # Inside the Slurm job this script is called again with --job and RUN_NAME set.
 # Under Slurm the script runs from a spool copy, so fall back to the common.sh of the clone in WP_REPO (exported
 # to the job by the launcher), else the default clone.
@@ -57,7 +58,7 @@ for pat in "${RUN_PATTERNS[@]}"; do
   if [ "${n_ckpt}" != "6" ] || [ "${n_eval}" != "3" ]; then
     echo "SKIP ${run_name}: ${n_ckpt} checkpoints and ${n_eval} eval JSONs (need 6 and 3)" >&2; FAILED=1; continue
   fi
-  if command -v squeue >/dev/null 2>&1 && [ -n "$(squeue -h -u "${USER}" -n "wp_pc_${run_name}" -o %i 2>/dev/null)" ]; then
+  if command -v squeue >/dev/null 2>&1 && [ -n "$(squeue -h -u "${USER:-$(id -un)}" -n "wp_pc_${run_name}" -o %i 2>/dev/null)" ]; then
     echo "SKIP ${run_name}: a job named wp_pc_${run_name} is already queued or running" >&2; FAILED=1; continue
   fi
   out_dir="${OUT_ROOT}/${run_name}"
@@ -68,6 +69,17 @@ for pat in "${RUN_PATTERNS[@]}"; do
     if [ "${RECLAIM:-0}" != "1" ]; then
       echo "SKIP ${run_name}: ${out_dir} is left by a failed or killed job; RECLAIM=1 moves it aside" >&2
       FAILED=1; continue
+    fi
+    # Fail closed: never move a folder unless the queue can be read and shows no job for this run.
+    if ! command -v squeue >/dev/null 2>&1; then
+      echo "SKIP ${run_name}: squeue is not available, so the queue state is unknown; not reclaiming" >&2
+      FAILED=1; continue
+    fi
+    if ! q=$(squeue -h -u "${USER:-$(id -un)}" -n "wp_pc_${run_name}" -o %i 2>/dev/null); then
+      echo "SKIP ${run_name}: squeue failed, so the queue state is unknown; not reclaiming" >&2; FAILED=1; continue
+    fi
+    if [ -n "${q}" ]; then
+      echo "SKIP ${run_name}: job ${q} is queued or running; not reclaiming" >&2; FAILED=1; continue
     fi
     dest="${WP}/physics_check_failed/${run_name}_$(date -u +%Y%m%dT%H%M%SZ)"
     if [ "${SUBMIT}" = "1" ]; then

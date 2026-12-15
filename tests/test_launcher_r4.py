@@ -31,6 +31,7 @@ def _make_runs(root: Path, seed: int, skip: str = "") -> None:
 
 def _launch(root: Path, *args: str, **env) -> subprocess.CompletedProcess:
     e = {k: v for k, v in os.environ.items() if k not in ("SEED", "RUN", "RECLAIM")}
+    e.setdefault("USER", "tester")
     e.update(WP_ROOT=str(root).replace("\\", "/"), WP_REPO=str(REPO).replace("\\", "/"), **env)
     return subprocess.run([BASH, "isambard/r4_physics_check.sh", *args], cwd=REPO, env=e, capture_output=True,
                           text=True)
@@ -79,14 +80,47 @@ def test_finished_output_is_never_reclaimed(tmp_path):
     assert len(_sbatch(p)) == 3 and out.is_dir()
 
 
-def test_failed_output_needs_reclaim_and_dry_run_moves_nothing(tmp_path):
+def _fake_squeue(tmp_path: Path, body: str) -> str:
+    """A bin dir whose squeue runs `body`; returns a PATH that puts it first."""
+    b = tmp_path / "bin"
+    b.mkdir(exist_ok=True)
+    f = b / "squeue"
+    f.write_text("#!/bin/bash\n" + body + "\n", newline="\n")
+    f.chmod(0o755)
+    return str(b).replace("\\", "/") + os.pathsep + os.environ.get("PATH", "")
+
+
+def _failed_output(tmp_path: Path) -> Path:
     _make_runs(tmp_path, 42)
     out = tmp_path / "physics_check" / RUNS[1].format(42)
     out.mkdir(parents=True)
     (out / "exit_code").write_text("1\n")
-    p = _launch(tmp_path, SEED="42")
+    return out
+
+
+def test_failed_output_needs_reclaim_and_dry_run_moves_nothing(tmp_path):
+    out = _failed_output(tmp_path)
+    path = _fake_squeue(tmp_path, "exit 0")  # queue readable and empty
+    p = _launch(tmp_path, SEED="42", PATH=path)
     assert p.returncode == 1 and "RECLAIM=1 moves it aside" in p.stderr and len(_sbatch(p)) == 3
-    p = _launch(tmp_path, SEED="42", RECLAIM="1")
+    p = _launch(tmp_path, SEED="42", RECLAIM="1", PATH=path)
     assert p.returncode == 0, p.stderr
     assert "(dry run) would move" in p.stdout and len(_sbatch(p)) == 4
+    assert out.is_dir() and not (tmp_path / "physics_check_failed").exists()
+
+
+@pytest.mark.parametrize("body,msg", [
+    ("exit 1", "squeue failed"),
+    ("echo 12345", "is queued or running"),
+])
+def test_reclaim_fails_closed(tmp_path, body, msg):
+    out = _failed_output(tmp_path)
+    # The first squeue call (the general queue check) must pass for the reclaim branch to be reached, so the
+    # fake fails or reports a job only from its second call on.
+    state = tmp_path / "calls"
+    script = f'n=$(cat "{state.as_posix()}" 2>/dev/null || echo 0); echo $((n+1)) > "{state.as_posix()}"; ' \
+             f'[ "$n" -ge 1 ] || exit 0; {body}'
+    p = _launch(tmp_path, "--submit", SEED="42", RUN=RUNS[1].format(42), RECLAIM="1",
+                PATH=_fake_squeue(tmp_path, script))
+    assert p.returncode == 1 and msg in p.stderr and not _sbatch(p)
     assert out.is_dir() and not (tmp_path / "physics_check_failed").exists()

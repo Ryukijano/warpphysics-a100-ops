@@ -4,10 +4,13 @@ Panels: the reference XPBD cloth, then each stage's on-policy rollout coloured b
 solver defect of the step that produced it (log colour scale, shared by the stages). The PNG plots the
 per-step RMS defect over unpinned vertices for that one window: on-policy (solid), teacher-forced (dashed)
 and the solver floor (dotted). One window is an illustration, not a benchmark.
+The view box covers the reference and every model frame, and coordinates are drawn unclipped, so a rollout
+that leaves the reference's region is shown where it is (the reference then looks smaller).
 
   python isambard/render_physics_check.py <window.pt> <out.gif> "<label>"
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -38,7 +41,7 @@ V = {t: d[f"{t}|V"].numpy() for t in tags}
 op = {t: d[f"{t}|op_vertex_mm"].numpy() for t in tags}
 tf = {t: d[f"{t}|tf_vertex_mm"].numpy() for t in tags}
 floor = d["floor_vertex_mm"].numpy()
-free = np.any(np.stack([op[t] for t in tags]) > 0, axis=(0, 1))
+free = ~d["pinned_mask"].numpy().astype(bool)  # from the data's pinned mask, not inferred from defect values
 H = W = 32
 T = gt.shape[0]
 
@@ -47,7 +50,7 @@ def rms(e):
     return float(np.sqrt(np.mean(e[free] ** 2)))
 
 
-pts = gt.reshape(-1, 3)
+pts = np.concatenate([gt.reshape(-1, 3)] + [V[t].reshape(-1, 3) for t in tags])
 lo, hi = pts.min(0) - 0.05, pts.max(0) + 0.05
 c = 0.5 * (lo + hi)
 half = 0.55 * max(float((hi - lo).max()), 0.4)
@@ -76,7 +79,7 @@ for h in range(1, T):
         panels.append((f"{short(t)} model\nstep defect {rms(op[t][h - 1]):.2f} mm RMS", V[t][h], op[t][h - 1]))
     for i, (title, P, e) in enumerate(panels, 1):
         ax = fig.add_subplot(1, n, i, projection="3d", facecolor="#0e1117")
-        G = np.clip(P.reshape(H, W, 3), c - half, c + half)
+        G = P.reshape(H, W, 3)
         if has_sphere:
             sphere(ax, col[h, 0:3], float(col[h, 6]))
         if e is None:
@@ -102,8 +105,10 @@ for h in range(1, T):
     plt.close(fig)
 
 Path(out).parent.mkdir(parents=True, exist_ok=True)
-Image.fromarray(frames[0]).save(out, save_all=True, append_images=[Image.fromarray(f) for f in frames[1:]],
+tmp = out.replace(".gif", f".tmp{os.getpid()}.gif")
+Image.fromarray(frames[0]).save(tmp, save_all=True, append_images=[Image.fromarray(f) for f in frames[1:]],
                                 duration=140, loop=0)
+os.replace(tmp, out)  # atomic: an interrupted render never leaves a truncated GIF
 
 fig, ax = plt.subplots(figsize=(6.4, 3.8), dpi=110)
 hs = range(1, T)
@@ -115,5 +120,8 @@ ax.plot(hs, [rms(floor[h - 1]) for h in hs], ":", color="#7f7f7f", lw=1.5, label
 ax.set_yscale("log"); ax.set_xlabel("rollout step h (60 Hz)"); ax.set_ylabel("one-frame solver defect, RMS (mm)")
 ax.set_title(f"{label}: {split} traj {k}, t0={t0} (one window)", fontsize=9)
 ax.grid(alpha=0.3, which="both"); ax.legend(fontsize=7)
-fig.tight_layout(); fig.savefig(out.replace(".gif", "_defect.png")); plt.close(fig)
+png = out.replace(".gif", "_defect.png")
+tmp = png.replace(".png", f".tmp{os.getpid()}.png")
+fig.tight_layout(); fig.savefig(tmp); plt.close(fig)
+os.replace(tmp, png)
 print(out, len(frames), "frames; h=32 RMS defect mm:", {short(t): rms(op[t][-1]) for t in tags})

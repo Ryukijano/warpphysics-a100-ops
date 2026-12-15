@@ -610,14 +610,21 @@ def main() -> None:
           flush=True)
 
     abs_norm = load_norm_stats(data_dir)
-    abs_vae, _ = big2.load_frozen_vae(root / L["abs_vae_ckpt"], device)
-    res_vae, res_ckpt = big2.load_frozen_vae(root / L["res_vae_ckpt"], device)
+    vae_files: Dict[str, Any] = {}
+    loaded = {}
+    for name, key in (("abs_vae", "abs_vae_ckpt"), ("res_vae", "res_vae_ckpt")):
+        # Hash before and after the load: equal hashes mean the recorded bytes are the bytes that were loaded.
+        path = root / L[key]
+        before = sha256(path)
+        loaded[name] = big2.load_frozen_vae(path, device)
+        after = sha256(path)
+        if before != after:
+            raise RuntimeError(f"{path} changed while it was being loaded ({before} -> {after})")
+        vae_files[name] = {"path": str(path), "sha256": before}
+    abs_vae, _ = loaded["abs_vae"]
+    res_vae, res_ckpt = loaded["res_vae"]
     res_ch = int(res_ckpt["latent_channels"])
     res_norm = NormalizationStats.from_dict(res_ckpt["res_norm"])
-    vae_files = {
-        name: {"path": str(root / L[key]), "sha256": sha256(root / L[key])}
-        for name, key in (("abs_vae", "abs_vae_ckpt"), ("res_vae", "res_vae_ckpt"))
-    }
 
     ckpts: List[Tuple[str, str, bool, Path]] = []  # (method key, tag, is_final, path)
     for tag in STAGE_TAGS[arch]:
