@@ -45,11 +45,13 @@ STAGES = {
 
 
 def font(size: int, bold: bool = False):
-    for name in (("segoeuib.ttf", "arialbd.ttf") if bold else ("segoeui.ttf", "arial.ttf")):
-        p = FONT_DIR / name
+    """Segoe UI or Arial where present (Windows), else matplotlib's bundled DejaVu Sans, at the requested size."""
+    mpl_fonts = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    names = ("segoeuib.ttf", "arialbd.ttf") if bold else ("segoeui.ttf", "arial.ttf")
+    for p in [FONT_DIR / n for n in names] + [mpl_fonts / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")]:
         if p.is_file():
             return ImageFont.truetype(str(p), size)
-    return ImageFont.load_default()
+    raise FileNotFoundError("no scalable font found (looked for Segoe UI, Arial and DejaVu Sans)")
 
 
 def wrap(draw, text, fnt, width):
@@ -244,7 +246,7 @@ def main() -> None:
               "Left: the reference solver. Middle and right: the learned model after 1-step and after 4-step "
               "training, coloured by the gap to the solver's step from the same state.",
               hires / "c1_test_id.gif", figs / "pc_c1_s42_test_id_moving_sphere_defect.png"),
-        still("12 runs · 3 seeds · 430 test windows", "The error is exposure bias",
+        still("3 seeds · 190 in-distribution test windows", "The error is exposure bias",
               "From true states (dashed) each predicted step stays close to the solver's. From the model's own "
               "drifting states (solid) the gap grows with every step.", chart_exposure(R), 5.5),
         still("What recursive training does", "It helps, but not for every model",
