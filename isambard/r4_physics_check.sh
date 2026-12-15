@@ -5,12 +5,16 @@
 #   SEED=42 bash isambard/r4_physics_check.sh                               # print the sbatch commands only
 #   SEED=42 RUN=d3_768_v2_bd_C1_s42 bash isambard/r4_physics_check.sh --submit   # submit one run (the smoke job)
 #   SEED=42 bash isambard/r4_physics_check.sh --submit                      # submit every run for this seed
-# SEED is required (the design uses 42, 43 and 44). A run is skipped (exit status non-zero) if its output folder
-# exists or a job of the same name is queued or running. The job itself claims the folder with an atomic mkdir.
+# SEED is required (the design uses 42, 43 and 44). A run is skipped (exit status non-zero) if a job of the same
+# name is queued or running, or if its output folder exists. The job itself claims the folder with an atomic mkdir.
+# A folder left by a failed or killed job (no exit_code 0 with physics_check.json) blocks resubmission; with
+# RECLAIM=1 and --submit it is moved to ${WP}/physics_check_failed/<run>_<UTC time> (never deleted) and the run
+# is resubmitted. A finished run (exit_code 0 and physics_check.json) is never reclaimed.
 # Inside the Slurm job this script is called again with --job and RUN_NAME set.
-# Under Slurm the script runs from a spool copy, so fall back to the clone's common.sh.
+# Under Slurm the script runs from a spool copy, so fall back to the common.sh of the clone in WP_REPO (exported
+# to the job by the launcher), else the default clone.
 if [ -f "$(dirname "$0")/common.sh" ]; then source "$(dirname "$0")/common.sh"
-else source /projects/u6xn/warpphysics/repo/isambard/common.sh; fi
+else source "${WP_REPO:-/projects/u6xn/warpphysics/repo}/isambard/common.sh"; fi
 OUT_ROOT=${WP}/physics_check
 
 if [ "${1:-}" = "--job" ]; then
@@ -53,15 +57,30 @@ for pat in "${RUN_PATTERNS[@]}"; do
   if [ "${n_ckpt}" != "6" ] || [ "${n_eval}" != "3" ]; then
     echo "SKIP ${run_name}: ${n_ckpt} checkpoints and ${n_eval} eval JSONs (need 6 and 3)" >&2; FAILED=1; continue
   fi
-  if [ -e "${OUT_ROOT}/${run_name}" ]; then
-    echo "SKIP ${run_name}: ${OUT_ROOT}/${run_name} already exists" >&2; FAILED=1; continue
-  fi
   if command -v squeue >/dev/null 2>&1 && [ -n "$(squeue -h -u "${USER}" -n "wp_pc_${run_name}" -o %i 2>/dev/null)" ]; then
     echo "SKIP ${run_name}: a job named wp_pc_${run_name} is already queued or running" >&2; FAILED=1; continue
   fi
+  out_dir="${OUT_ROOT}/${run_name}"
+  if [ -e "${out_dir}" ]; then
+    if [ -f "${out_dir}/physics_check.json" ] && [ "$(cat "${out_dir}/exit_code" 2>/dev/null)" = "0" ]; then
+      echo "SKIP ${run_name}: already done (${out_dir})" >&2; FAILED=1; continue
+    fi
+    if [ "${RECLAIM:-0}" != "1" ]; then
+      echo "SKIP ${run_name}: ${out_dir} is left by a failed or killed job; RECLAIM=1 moves it aside" >&2
+      FAILED=1; continue
+    fi
+    dest="${WP}/physics_check_failed/${run_name}_$(date -u +%Y%m%dT%H%M%SZ)"
+    if [ "${SUBMIT}" = "1" ]; then
+      mkdir -p "${WP}/physics_check_failed" && mv "${out_dir}" "${dest}" \
+        || { echo "SKIP ${run_name}: could not move ${out_dir} aside" >&2; FAILED=1; continue; }
+      echo "moved ${out_dir} -> ${dest}"
+    else
+      echo "(dry run) would move ${out_dir} -> ${dest}"
+    fi
+  fi
   cmd=(sbatch --job-name="wp_pc_${run_name}" --nodes=1 --gpus=1 --cpus-per-task=72 --mem=230000M
        --time=08:00:00 --output="${LOGS}/r4_%x_%j.out"
-       --export=ALL,RUN_NAME="${run_name}" "${REPO}/isambard/r4_physics_check.sh" --job)
+       --export=ALL,RUN_NAME="${run_name}",WP_REPO="${REPO}" "${REPO}/isambard/r4_physics_check.sh" --job)
   printf '%q ' "${cmd[@]}"; echo
   if [ "${SUBMIT}" = "1" ]; then
     "${cmd[@]}" || { echo "SBATCH FAILED for ${run_name}" >&2; FAILED=1; }

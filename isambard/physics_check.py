@@ -311,7 +311,9 @@ def sha256(path: Path) -> str:
 
 def load_model(arch: str, ckpt: Path, cfg: Dict[str, int], res_ch: int, seed: int, tag: str,
                is_final: bool, device: torch.device) -> Tuple[torch.nn.Module, Dict[str, Any]]:
-    meta = torch.load(ckpt, map_location="cpu", weights_only=False)
+    # weights_only=True: a checkpoint file cannot run code on load (PR #8 review). The frozen VAEs and the dataset
+    # still go through the training code's own loaders (big2.load_frozen_vae, load_split).
+    meta = torch.load(ckpt, map_location="cpu", weights_only=True)
     problems = []
     # Last-epoch *_final_s* files are saved with state_dict, tag, is_final and seed only (big2 line 828):
     # arch, res_ch and model_config are checked where recorded; the strict load below checks every shape.
@@ -612,6 +614,10 @@ def main() -> None:
     res_vae, res_ckpt = big2.load_frozen_vae(root / L["res_vae_ckpt"], device)
     res_ch = int(res_ckpt["latent_channels"])
     res_norm = NormalizationStats.from_dict(res_ckpt["res_norm"])
+    vae_files = {
+        name: {"path": str(root / L[key]), "sha256": sha256(root / L[key])}
+        for name, key in (("abs_vae", "abs_vae_ckpt"), ("res_vae", "res_vae_ckpt"))
+    }
 
     ckpts: List[Tuple[str, str, bool, Path]] = []  # (method key, tag, is_final, path)
     for tag in STAGE_TAGS[arch]:
@@ -633,6 +639,7 @@ def main() -> None:
             "|grad E(x_{t+1})| / m_i; E uses the solver's constraint batches with stiffness_scale"
         ),
         "checkpoints": {},
+        "vae_files": vae_files,
         "splits": {},
         "max_traj": args.max_traj,
     }

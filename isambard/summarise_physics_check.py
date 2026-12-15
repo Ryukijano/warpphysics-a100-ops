@@ -1,6 +1,9 @@
 """Summarise the physics_check.json files of HANDOFF item 4 into markdown tables (stdlib only).
 
-  python isambard/summarise_physics_check.py <physics_check root> > table.md
+  python isambard/summarise_physics_check.py <physics_check root> [selected_vs_final.json] > table.md
+
+With selected_vs_final.json (isambard/compare_selected_final.py) the Q5 table says whether the selected and
+last-epoch state dicts are identical; without it, only whether their pooled RMSEs are equal.
 
 Design: isambard/DESIGN_2026-12-15_physics_check.md. Values are medians over windows of the per-window
 one-frame defect (mm), as stored in the JSON; "mean of seeds" is the arithmetic mean of the three per-seed
@@ -131,8 +134,12 @@ def main() -> None:
         w("\nwindows per bucket at h=32: " + ", ".join(f"{b} {c}" for b, c in zip(BUCKETS, n)))
 
     w("\n## Q5: selected against last-epoch weights (test_id, on-policy median defect at h=32, mm)\n")
-    w("| run | stage | best_epoch | selected | final | same rollout |")
-    w("|---|---|---|---|---|---|")
+    weights = {}
+    if len(sys.argv) > 2:
+        cmp_ = json.loads(Path(sys.argv[2]).read_text())
+        weights = {(p["run"], p["tag"]): p["identical"] for p in cmp_["pairs"]}
+    w("| run | stage | best_epoch | selected | final | pooled RMSE equal (all h, both splits) | weights |")
+    w("|---|---|---|---|---|---|---|")
     for (name, s), d in R.items():
         arch = d["launch"]["arch"]
         for i, tag in enumerate(STAGES[arch]):
@@ -141,9 +148,11 @@ def main() -> None:
             c = d["splits"]["test_ood"]["sanity"][f"{tag}|selected"]["onpolicy_pos_rmse_mm"]
             e = d["splits"]["test_ood"]["sanity"][f"{tag}|final"]["onpolicy_pos_rmse_mm"]
             same = "yes" if (a == b and c == e) else "no"
+            wt = weights.get((d["run"], tag))
+            wt = "not compared" if wt is None else ("identical" if wt else "different")
             w(f"| {d['run']} | {SHORT[i]} | {d['checkpoints'][f'{tag}|selected']['best_epoch']} "
               f"| {fmt(med(d, 'test_id', 'op', f'{tag}|selected', 32))} | {fmt(med(d, 'test_id', 'op', f'{tag}|final', 32))} "
-              f"| {same} |")
+              f"| {same} | {wt} |")
 
 
 if __name__ == "__main__":
