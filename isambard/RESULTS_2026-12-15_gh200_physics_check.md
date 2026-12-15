@@ -73,7 +73,7 @@ This is evaluation only. No checkpoint, training setting or selection rule was c
 
 For D3-768 v1 the non-contact defect rises from 31.380071957906086 to 36.427483876546226 mm. Bucket sizes at h=32 are small for `contact_separation` on test_id (4 windows), so that column is not reliable there.
 
-**Q5 Selection.** The selected checkpoint is the last-epoch checkpoint in 26 of the 36 run-stages (identical rollouts; for `d3_768_v2_bd_C1_s42` the state dicts were also compared and are equal). Where they differ there is no consistent direction:
+**Q5 Selection.** In 26 of the 36 run-stages the selected and last-epoch state dicts are identical. All 36 pairs were compared tensor by tensor with `isambard/compare_selected_final.py` (job 9430778), and they are exactly the 26 pairs whose pooled RMSEs are equal. Where the weights differ there is no consistent direction:
 - **D0 1-step:** the last epoch has a lower on-policy defect than the selected one in all three seeds (s42 38.20309638977051 against 40.43700981140137 mm).
 - **D0 4-step:** the last epoch is higher in s42 and s44.
 - **D3-768 v1 1-step:** mixed. The last epoch is lower in s42 and higher in s43 and s44.
@@ -87,7 +87,33 @@ So selection does not systematically discard epochs that are more physically con
 - **The failure mode is exposure bias, not bad steps everywhere.** Every D3 variant steps about as well as D0 from true states, and degrades on its own states.
 - **Recursive training mostly does what it should.** It trades a small teacher-forced loss for a lower on-policy defect, and it does this for D3 v2 at both batch sizes as well as for D0.
 - **Where D3 does get worse, the on-policy defect gets worse too.** This is D3-768 v1, 4-step against 2-step, in two of three seeds. The physics check points at the v1 4-step stage itself, not at a metric artefact.
-- **Combined with item 3,** C1 (batch 256 on the 2000-trajectory v2 pool) gives the lowest D3 on-policy defects at every stage. v1 also trains at batch 256 but differs from C1 in three ways: the training pool (180 trajectories), the VAEs trained on that pool, and the epoch schedule. Which of these makes the v1 4-step stage worse is not tested here.
+- **Combined with item 3,** C1 (batch 256 on the 2000-trajectory v2 pool) gives the lowest D3 on-policy defects at every stage. v1 also trains at batch 256, but on a different training pool (180 trajectories) and with a different epoch schedule. The frozen VAE files are byte-identical between the v1 and v2 runs (see Provenance). Which of these differences makes the v1 4-step stage worse is not tested here.
+
+## Provenance added after review (PR #8)
+
+- **VAE files.** The 2026-12-15 `physics_check.json` files did not record the frozen VAE files; `physics_check.py` now records their paths and sha256. For these results, `isambard/compare_selected_final.py` recorded the current files in `/projects/u6xn/warpphysics/physics_check/selected_vs_final.json`. All four were last modified on 2026-12-04, before every physics-check job:
+
+  | file | sha256 | modified (UTC) |
+  |---|---|---|
+  | artifacts/e1/spatial_vae_kl1e-4.pt | d8a770bf4bc7ca7c2fe5dd5eeeaf1f61f16d72c1ca349fc0f70c32a5950f92f7 | 2026-12-04T22:32:59 |
+  | artifacts/e1_v2/spatial_vae_kl1e-4.pt | d8a770bf4bc7ca7c2fe5dd5eeeaf1f61f16d72c1ca349fc0f70c32a5950f92f7 | 2026-12-04T22:32:59 |
+  | artifacts/phase2_reps/resid_vae_8x8x16.pt | 178eaff3246ae298968435da709c534d63f229c47ac2fd52cfbfe6bae1dba33b | 2026-12-04T22:30:30 |
+  | artifacts/phase2_reps_v2/resid_vae_8x8x16.pt | 178eaff3246ae298968435da709c534d63f229c47ac2fd52cfbfe6bae1dba33b | 2026-12-04T22:30:30 |
+
+  The v1 and v2 runs therefore use the same VAE weights.
+- **Safer loading.** Dynamics checkpoints are now loaded with `weights_only=True`. All 72 load this way (job 9430778). The VAEs and the dataset still go through the training code's loaders.
+- **Selected vs last epoch.** The Q5 weights column below comes from a tensor-by-tensor comparison of all 36 pairs.
+
+## Figures
+
+These are in `isambard/figures/`. `isambard/plot_physics_check.py` draws the charts from the 12 JSON files. `isambard/physics_check_window.py` (job 9430621) and `isambard/render_physics_check.py` produce the window GIFs.
+
+- **`pc_defect_vs_h_<split>.png`:** median defect against h for each configuration and stage. On-policy is solid, teacher-forced is dashed, and vel+gravity one-step is dotted.
+- **`pc_h32_by_stage_<split>.png`:** on-policy defect at h=32 by stage, one thin line per seed, with a thick line for the mean.
+- **`pc_buckets_<split>.png`:** on-policy defect at h=32 by contact bucket, 1-step against 4-step.
+- **`pc_{c1,d3v1,d0}_s42_{test_id_moving_sphere,test_ood_static_sphere}.gif`, with matching `_defect.png`:** seed 42 on windows test_id traj 25, t0 40 and test_ood traj 4, t0 40. The reference cloth is shown next to two stages, each coloured by its per-vertex one-frame defect.
+  - C1 shows 1-step against 4-step, v1 shows 2-step against 4-step, and D0 shows 1-step against 4-step.
+  - These are single windows and illustrate the definitions only. On the test_id window, v1's 4-step RMS defect at h=32 (59.8167610168457 mm) is lower than its 2-step one (70.93107604980469 mm), the opposite of the seed-42 median over windows.
 
 ## Limitations
 
@@ -335,41 +361,41 @@ windows per bucket at h=32: all 240, non_contact 97, contact 143, contact_onset 
 
 ### Q5: selected against last-epoch weights (test_id, on-policy median defect at h=32, mm)
 
-| run | stage | best_epoch | selected | final | same rollout |
-|---|---|---|---|---|---|
-| d3_768_v2_rerun_gh200_full_gc_s42 | 1-step | 3 | 67.20051574707031 | 67.20051574707031 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s42 | 2-step | 2 | 55.732839584350586 | 55.732839584350586 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s42 | 4-step | 2 | 49.82368850708008 | 49.82368850708008 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s43 | 1-step | 3 | 68.6247673034668 | 68.6247673034668 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s43 | 2-step | 2 | 51.49246406555176 | 51.49246406555176 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s43 | 4-step | 2 | 50.2971248626709 | 50.2971248626709 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s44 | 1-step | 3 | 63.759578704833984 | 63.759578704833984 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s44 | 2-step | 2 | 48.456417083740234 | 48.456417083740234 | yes |
-| d3_768_v2_rerun_gh200_full_gc_s44 | 4-step | 1 | 39.768301010131836 | 48.23264122009277 | no |
-| d3_768_v2_bd_C1_s42 | 1-step | 3 | 58.74743461608887 | 58.74743461608887 | yes |
-| d3_768_v2_bd_C1_s42 | 2-step | 2 | 46.09020805358887 | 46.09020805358887 | yes |
-| d3_768_v2_bd_C1_s42 | 4-step | 2 | 30.351377487182617 | 30.351377487182617 | yes |
-| d3_768_v2_bd_C1_s43 | 1-step | 3 | 48.99199676513672 | 48.99199676513672 | yes |
-| d3_768_v2_bd_C1_s43 | 2-step | 2 | 38.54042625427246 | 38.54042625427246 | yes |
-| d3_768_v2_bd_C1_s43 | 4-step | 2 | 31.00856304168701 | 31.00856304168701 | yes |
-| d3_768_v2_bd_C1_s44 | 1-step | 3 | 50.208234786987305 | 50.208234786987305 | yes |
-| d3_768_v2_bd_C1_s44 | 2-step | 2 | 43.549814224243164 | 43.549814224243164 | yes |
-| d3_768_v2_bd_C1_s44 | 4-step | 2 | 28.330320358276367 | 28.330320358276367 | yes |
-| d3_768_v1_rerun_gh200_full_s42 | 1-step | 11 | 84.97118377685547 | 66.6035041809082 | no |
-| d3_768_v1_rerun_gh200_full_s42 | 2-step | 8 | 52.81013298034668 | 52.81013298034668 | yes |
-| d3_768_v1_rerun_gh200_full_s42 | 4-step | 8 | 68.40137481689453 | 68.40137481689453 | yes |
-| d3_768_v1_rerun_gh200_full_s43 | 1-step | 11 | 64.38574600219727 | 68.43025207519531 | no |
-| d3_768_v1_rerun_gh200_full_s43 | 2-step | 8 | 49.70477867126465 | 49.70477867126465 | yes |
-| d3_768_v1_rerun_gh200_full_s43 | 4-step | 8 | 66.67264938354492 | 66.67264938354492 | yes |
-| d3_768_v1_rerun_gh200_full_s44 | 1-step | 11 | 56.329782485961914 | 65.2490005493164 | no |
-| d3_768_v1_rerun_gh200_full_s44 | 2-step | 8 | 60.75150680541992 | 60.75150680541992 | yes |
-| d3_768_v1_rerun_gh200_full_s44 | 4-step | 7 | 56.79524612426758 | 58.359243392944336 | no |
-| d0_192_v1_rerun_gh200_full_s42 | 1-step | 21 | 40.43700981140137 | 38.20309638977051 | no |
-| d0_192_v1_rerun_gh200_full_s42 | 2-step | 12 | 34.1909065246582 | 34.1909065246582 | yes |
-| d0_192_v1_rerun_gh200_full_s42 | 4-step | 11 | 26.61310863494873 | 27.279465675354004 | no |
-| d0_192_v1_rerun_gh200_full_s43 | 1-step | 17 | 44.827545166015625 | 36.06327247619629 | no |
-| d0_192_v1_rerun_gh200_full_s43 | 2-step | 12 | 34.41991424560547 | 34.41991424560547 | yes |
-| d0_192_v1_rerun_gh200_full_s43 | 4-step | 12 | 26.84910011291504 | 26.84910011291504 | yes |
-| d0_192_v1_rerun_gh200_full_s44 | 1-step | 18 | 46.30072784423828 | 41.48538589477539 | no |
-| d0_192_v1_rerun_gh200_full_s44 | 2-step | 12 | 33.92641258239746 | 33.92641258239746 | yes |
-| d0_192_v1_rerun_gh200_full_s44 | 4-step | 11 | 24.5426664352417 | 25.010045051574707 | no |
+| run | stage | best_epoch | selected | final | pooled RMSE equal (all h, both splits) | weights |
+|---|---|---|---|---|---|---|
+| d3_768_v2_rerun_gh200_full_gc_s42 | 1-step | 3 | 67.20051574707031 | 67.20051574707031 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s42 | 2-step | 2 | 55.732839584350586 | 55.732839584350586 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s42 | 4-step | 2 | 49.82368850708008 | 49.82368850708008 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s43 | 1-step | 3 | 68.6247673034668 | 68.6247673034668 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s43 | 2-step | 2 | 51.49246406555176 | 51.49246406555176 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s43 | 4-step | 2 | 50.2971248626709 | 50.2971248626709 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s44 | 1-step | 3 | 63.759578704833984 | 63.759578704833984 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s44 | 2-step | 2 | 48.456417083740234 | 48.456417083740234 | yes | identical |
+| d3_768_v2_rerun_gh200_full_gc_s44 | 4-step | 1 | 39.768301010131836 | 48.23264122009277 | no | different |
+| d3_768_v2_bd_C1_s42 | 1-step | 3 | 58.74743461608887 | 58.74743461608887 | yes | identical |
+| d3_768_v2_bd_C1_s42 | 2-step | 2 | 46.09020805358887 | 46.09020805358887 | yes | identical |
+| d3_768_v2_bd_C1_s42 | 4-step | 2 | 30.351377487182617 | 30.351377487182617 | yes | identical |
+| d3_768_v2_bd_C1_s43 | 1-step | 3 | 48.99199676513672 | 48.99199676513672 | yes | identical |
+| d3_768_v2_bd_C1_s43 | 2-step | 2 | 38.54042625427246 | 38.54042625427246 | yes | identical |
+| d3_768_v2_bd_C1_s43 | 4-step | 2 | 31.00856304168701 | 31.00856304168701 | yes | identical |
+| d3_768_v2_bd_C1_s44 | 1-step | 3 | 50.208234786987305 | 50.208234786987305 | yes | identical |
+| d3_768_v2_bd_C1_s44 | 2-step | 2 | 43.549814224243164 | 43.549814224243164 | yes | identical |
+| d3_768_v2_bd_C1_s44 | 4-step | 2 | 28.330320358276367 | 28.330320358276367 | yes | identical |
+| d3_768_v1_rerun_gh200_full_s42 | 1-step | 11 | 84.97118377685547 | 66.6035041809082 | no | different |
+| d3_768_v1_rerun_gh200_full_s42 | 2-step | 8 | 52.81013298034668 | 52.81013298034668 | yes | identical |
+| d3_768_v1_rerun_gh200_full_s42 | 4-step | 8 | 68.40137481689453 | 68.40137481689453 | yes | identical |
+| d3_768_v1_rerun_gh200_full_s43 | 1-step | 11 | 64.38574600219727 | 68.43025207519531 | no | different |
+| d3_768_v1_rerun_gh200_full_s43 | 2-step | 8 | 49.70477867126465 | 49.70477867126465 | yes | identical |
+| d3_768_v1_rerun_gh200_full_s43 | 4-step | 8 | 66.67264938354492 | 66.67264938354492 | yes | identical |
+| d3_768_v1_rerun_gh200_full_s44 | 1-step | 11 | 56.329782485961914 | 65.2490005493164 | no | different |
+| d3_768_v1_rerun_gh200_full_s44 | 2-step | 8 | 60.75150680541992 | 60.75150680541992 | yes | identical |
+| d3_768_v1_rerun_gh200_full_s44 | 4-step | 7 | 56.79524612426758 | 58.359243392944336 | no | different |
+| d0_192_v1_rerun_gh200_full_s42 | 1-step | 21 | 40.43700981140137 | 38.20309638977051 | no | different |
+| d0_192_v1_rerun_gh200_full_s42 | 2-step | 12 | 34.1909065246582 | 34.1909065246582 | yes | identical |
+| d0_192_v1_rerun_gh200_full_s42 | 4-step | 11 | 26.61310863494873 | 27.279465675354004 | no | different |
+| d0_192_v1_rerun_gh200_full_s43 | 1-step | 17 | 44.827545166015625 | 36.06327247619629 | no | different |
+| d0_192_v1_rerun_gh200_full_s43 | 2-step | 12 | 34.41991424560547 | 34.41991424560547 | yes | identical |
+| d0_192_v1_rerun_gh200_full_s43 | 4-step | 12 | 26.84910011291504 | 26.84910011291504 | yes | identical |
+| d0_192_v1_rerun_gh200_full_s44 | 1-step | 18 | 46.30072784423828 | 41.48538589477539 | no | different |
+| d0_192_v1_rerun_gh200_full_s44 | 2-step | 12 | 33.92641258239746 | 33.92641258239746 | yes | identical |
+| d0_192_v1_rerun_gh200_full_s44 | 4-step | 11 | 24.5426664352417 | 25.010045051574707 | no | different |
