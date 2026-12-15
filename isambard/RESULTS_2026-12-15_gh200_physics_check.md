@@ -119,6 +119,8 @@ These are in `isambard/figures/`. `isambard/plot_physics_check.py` draws the cha
   - C1 shows 1-step against 4-step, v1 shows 2-step against 4-step, and D0 shows 1-step against 4-step.
   - These are single windows and illustrate the definitions only. On the test_id window, v1's 4-step RMS defect at h=32 (59.8167610168457 mm) is lower than its 2-step one (70.93107604980469 mm), the opposite of the seed-42 median over windows.
 
+- **Video:** `isambard/make_physics_check_video.py` builds a 30-second explainer MP4 (4:5 or 9:16) from window GIFs rendered with `render_physics_check.py <window.pt> <out.gif> <label> 160 video` and from charts drawn from the 12 JSON files. Its captions carry no numbers, and the MP4s are not kept in git.
+
 ## Limitations
 
 - **A large defect mixes two things.** At large h, on-policy states are far from valid cloth, and the solver's one-frame correction then includes snapping the stretched state back. So a large on-policy defect mixes "wrong step" with "invalid state".
